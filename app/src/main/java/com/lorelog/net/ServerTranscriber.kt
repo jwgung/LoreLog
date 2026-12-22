@@ -16,7 +16,11 @@ import java.net.URL
 object ServerTranscriber {
     fun isReady(context: Context): Boolean = EndpointConfig.isConfigured(context)
 
-    suspend fun transcribe(context: Context, file: File): String? = withContext(Dispatchers.IO) {
+    /**
+     * [recordedAtMs]: 첫마디 시각. 서랍이 그 시각 앞뒤의 일정·통화에서 이름 힌트를 고르는 데 쓴다(`X-Recorded-At`).
+     * 헤더라서 이를 모르는 서랍도 그대로 받는다.
+     */
+    suspend fun transcribe(context: Context, file: File, recordedAtMs: Long? = null): String? = withContext(Dispatchers.IO) {
         val u = EndpointConfig.url(context) ?: return@withContext null
         var conn: HttpURLConnection? = null
         try {
@@ -28,6 +32,7 @@ object ServerTranscriber {
                 readTimeout = 300_000
                 setRequestProperty("Content-Type", "audio/wav")
                 EndpointConfig.token(context)?.let { setRequestProperty("Authorization", "Bearer $it") }
+                recordedAtMs?.let { setRequestProperty("X-Recorded-At", it.toString()) }
                 setFixedLengthStreamingMode(file.length())
             }
             file.inputStream().use { it.copyTo(conn.outputStream) }

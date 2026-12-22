@@ -36,7 +36,7 @@ import java.nio.ByteOrder
 
 /**
  * 녹음 음성 수집(VAD 기반). AudioRecord 로 원본 PCM 을 받아, Silero VAD(신경망, ONNX)로
- * 사람 말이 있을 때만 구간을 모아, 가까운 발화들을 ~4분으로 묶어 WAV 로 저장하고 서랍으로 보내
+ * 사람 말이 있을 때만 구간을 모아, 이어지는 발화들을 ~4분까지 묶어(약 20초 끊기면 마감) WAV 로 저장하고 서랍으로 보내
  * 전사한다(짧은 토막은 오인식·요청 과다라 묶는다). WebRTC VAD 는 키보드·식기·에어컨 소리에 자주
  * 깨어나 잡음 배치로 한도를 태워서 교체했다. 32ms 프레임당 추론 1ms 안쪽. 화면이 꺼져도 끊기지 않는다.
  */
@@ -267,10 +267,10 @@ class RecordingVoiceCollector(context: Context) {
                     }
                     preRoll.addLast(frame.copyOf())
                     while (preRoll.size > PREROLL_FRAMES) preRoll.removeFirst()
-                    // 말이 멈춘 뒤 일정 시간(대화 끊김) 지나면 배치 마감
+                    // 말이 멈춘 뒤 자연스러운 경계(약 20초)에서 배치 마감. 짧은 배치는 다음 말을 기다린다([VoiceBatching])
                     if (batch.isNotEmpty()) {
                         silenceRun++
-                        if (silenceRun >= BATCH_IDLE_FRAMES) emitBatch()
+                        if (VoiceBatching.closeAfterSilence(silenceRun, batchSamples)) emitBatch()
                     }
                 }
             }
@@ -413,10 +413,9 @@ class RecordingVoiceCollector(context: Context) {
         private const val MAX_SEG_FRAMES = 1875 // 한 발화 최대 60초
         // 배치 안 말소리 합이 이보다 짧으면 버린다(3초). 사람 말 한마디는 보통 2~3초 넘고, 잡음에 잠깐
         // 깨어난 0.5~1초짜리 조각은 전사해도 빈 문장·환각이라 요청만 낭비한다.
-        private const val MIN_SEG_SAMPLES = 16000 * 3
-        // 가까운 발화들을 ~4분으로 묶어 한 번에 전사. 요청 수가 줄고 긴 배치가 정확도도 더 좋다.
-        // 4분 배치면 연속 대화도 시간당 15회. 전사 결과는 최대 4분 늦게 뜬다.
+        private const val MIN_SEG_SAMPLES = VoiceBatching.MIN_SAMPLES
+        // 이어지는 대화는 ~4분까지 묶어 한 번에 전사. 요청 수가 줄고 긴 배치가 정확도도 더 좋다.
+        // 4분 배치면 연속 대화도 시간당 15회. 말이 약 20초 끊기면 그 자리에서 마감한다([VoiceBatching]).
         private const val BATCH_TARGET_SAMPLES = 16000 * 240 // 240초 @16kHz (7.7MB PCM)
-        private const val BATCH_IDLE_FRAMES = 5625 // 침묵 ~3분(대화 끊김)이면 배치 마감. 잠깐 조용한 틈엔 쪼개지 않는다
     }
 }
