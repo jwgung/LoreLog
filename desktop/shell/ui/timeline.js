@@ -134,9 +134,10 @@ const Timeline = (() => {
     catch (e) { if (e instanceof Unauthorized || e instanceof NotConfigured) return onError(e); }
     if (n !== seq) return;
     if (r?.status === 200) {
+      const same = quiet && data && JSON.stringify(data) === JSON.stringify(r.data);
       data = r.data;
       if (mine === today()) Nav.collected(data.sources);
-      draw();
+      if (!same) draw();   // nothing new: leave the list, its focus and its scroll as they are
     } else if (!quiet || !data) {
       const why = !r ? "이 PC와 서버의 네트워크 연결을 확인하세요."
         : r.status === 404 ? "서버가 이 화면을 지원하지 않는 버전입니다. 서버를 업데이트하세요." : String(r.data.error || r.status);
