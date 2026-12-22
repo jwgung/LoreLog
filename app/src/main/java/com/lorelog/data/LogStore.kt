@@ -98,6 +98,55 @@ class LogStore(context: Context, password: ByteArray) {
         return out
     }
 
+    /** [fromMs] 이상 [toMs] 미만의 모든 기록(타임라인의 하루). 순서는 정하지 않는다. */
+    fun between(fromMs: Long, toMs: Long): List<TimelineItem> {
+        val out = ArrayList<TimelineItem>()
+        fun read(table: String, cols: Array<String>, item: (Cursor) -> TimelineItem) {
+            db.query(table, cols, "ts >= ? AND ts < ?", arrayOf(fromMs.toString(), toMs.toString()), null, null, "ts ASC").use { c ->
+                while (c.moveToNext()) out.add(item(c))
+            }
+        }
+        fun text(c: Cursor, i: Int): String? = if (c.isNull(i)) null else c.getString(i)
+        read(TABLE_VOICE, arrayOf("id", "ts", "text", "speaker", "audio")) { c ->
+            TimelineItem.Voice(VoiceSegment(c.getLong(0), c.getLong(1), c.getString(2), text(c, 3), text(c, 4)))
+        }
+        read(TABLE_APP, arrayOf("id", "ts", "pkg", "label")) { c ->
+            TimelineItem.App(AppEvent(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3)))
+        }
+        // 화면 내용은 양이 많다. 목록에는 앞부분만 읽는다
+        read(TABLE_SCREEN, arrayOf("id", "ts", "pkg", "label", "substr(text, 1, 300)")) { c ->
+            TimelineItem.Screen(ScreenContentEvent(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getString(4)))
+        }
+        read(TABLE_LOCATION, arrayOf("id", "ts", "lat", "lon", "accuracy")) { c ->
+            TimelineItem.Location(LocationPoint(c.getLong(0), c.getLong(1), c.getDouble(2), c.getDouble(3), c.getFloat(4)))
+        }
+        read(TABLE_NOTIF, arrayOf("id", "ts", "pkg", "label", "title", "text")) { c ->
+            TimelineItem.Notification(NotificationEvent(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getString(4), c.getString(5)))
+        }
+        read(TABLE_COMM, arrayOf("id", "ts", "kind", "direction", "party", "party_name", "content")) { c ->
+            TimelineItem.Comm(CommEvent(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getString(4), text(c, 5), c.getString(6)))
+        }
+        read(TABLE_CAL, arrayOf("id", "ts", "title", "location", "end_ms", "attendees")) { c ->
+            TimelineItem.Calendar(CalendarEntry(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getLong(4), c.getString(5)))
+        }
+        return out
+    }
+
+    /** 수집 항목의 마지막 기록 시각(없으면 null)과 [sinceMs] 이후의 건수. 일정과 주소록은 시각이 수집 시각이 아니라 뺀다. */
+    fun lastCollected(sinceMs: Long): Map<String, Pair<Long?, Int>> = mapOf(
+        "voice" to TABLE_VOICE, "apps" to TABLE_APP, "screen" to TABLE_SCREEN, "location" to TABLE_LOCATION,
+        "notification" to TABLE_NOTIF, "comms" to TABLE_COMM,
+    ).mapValues { (_, table) ->
+        db.query(table, arrayOf("MAX(ts)", "COALESCE(SUM(ts >= $sinceMs), 0)"), null, null, null, null, null).use { c ->
+            if (!c.moveToFirst()) null to 0 else (if (c.isNull(0)) null else c.getLong(0)) to c.getInt(1)
+        }
+    }
+
+    /** 표마다 [lastIds] 뒤에 쌓인 행 수의 합(아직 보내지 않은 기록). */
+    fun countAfter(lastIds: Map<String, Long>): Int = lastIds.entries.sumOf { (table, id) ->
+        db.query(table, arrayOf("COUNT(*)"), "id > ?", arrayOf(id.toString()), null, null, null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+    }
+
     /** 음성 행들의 보관 오디오 참조를 지운다(파일은 호출자가 지운다). */
     fun clearVoiceAudio(ids: Collection<Long>) {
         if (ids.isEmpty()) return

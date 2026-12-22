@@ -18,8 +18,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,9 +35,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -42,21 +47,14 @@ import androidx.compose.ui.unit.sp
 import com.lorelog.net.DiaryClient
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-private val TGround = Color(0xFF14161B)
-private val TSurface = Color(0xFF1C2027)
-private val TLine = Color(0xFF2B313B)
-private val TText = Color(0xFFE8EAEE)
-private val TSub = Color(0xFF8A93A1)
-private val TAccent = Color(0xFF9DB7FF)
-private val TWarn = Color(0xFFE8B86A)
+import java.time.LocalDate
 
 /**
  * 할 일. 비서가 기록(메일·통화·메신저·일정)에서 찾은 것은 제안으로 보이고, 사용자가 받아야 할 일이 된다.
  * 사용자는 끝냈으면 누르고 아니면 지운다. 지운 것은 다시 제안하지 않는다. 아래 입력창으로 직접 말해 넣을 수도 있다.
  */
 @Composable
-internal fun TodosScreen(onBack: () -> Unit) {
+internal fun TodosScreen(onCount: (Int) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var todos by remember { mutableStateOf<DiaryClient.Todos?>(null) }
@@ -69,7 +67,7 @@ internal fun TodosScreen(onBack: () -> Unit) {
 
     suspend fun reload() {
         val t = DiaryClient.fetchTodos(context)
-        if (t == null) failed = true else { failed = false; todos = t }
+        if (t == null) failed = true else { failed = false; todos = t; onCount(t.open.size + t.proposed.size) }
     }
     LaunchedEffect(Unit) {
         reload()
@@ -93,138 +91,120 @@ internal fun TodosScreen(onBack: () -> Unit) {
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(TGround).safeDrawingPadding().imePadding()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text("할 일", color = TText, fontSize = 18.sp)
-            NavButton(NavIcon.CHAT, "대화로", onClick = onBack)
-        }
+    Column(modifier = Modifier.fillMaxSize().background(Lore.ground).safeDrawingPadding().imePadding()) {
+        ScreenHeader("할 일")
         Column(
             modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                "기록에서 찾은 건 위에 제안으로 올려요. 맞으면 받아 주시고, 아닌 건 지워 주세요. 지운 건 다시 올리지 않아요. 이름이 틀렸으면 눌러서 고쳐 주세요.",
-                color = TSub, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(vertical = 6.dp),
+                "기록에서 찾은 할 일은 먼저 제안으로 보입니다. 제외한 제안은 다시 보이지 않습니다. 이름은 눌러서 고칠 수 있습니다.",
+                color = Lore.sub, fontSize = Lore.small, lineHeight = 20.sp, modifier = Modifier.padding(vertical = 6.dp),
             )
-            if (changed.isNotEmpty()) Text(changed, color = TAccent, fontSize = 13.sp, lineHeight = 20.sp)
+            if (changed.isNotEmpty()) Text(changed, color = Lore.accent, fontSize = Lore.small, lineHeight = 20.sp)
             editing?.let {
                 Column(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).border(1.dp, TAccent, RoundedCornerShape(16.dp)).padding(14.dp),
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(Lore.radius)).border(1.dp, Lore.accent, RoundedCornerShape(Lore.radius)).padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("맞는 이름으로 고쳐 주세요", color = TSub, fontSize = 12.sp)
+                    Text("맞는 이름으로 고쳐 주세요", color = Lore.sub, fontSize = Lore.small)
                     BasicTextField(
                         value = editText, onValueChange = { editText = it }, maxLines = 3,
-                        textStyle = TextStyle(color = TText, fontSize = 15.sp, lineHeight = 22.sp),
-                        cursorBrush = SolidColor(TAccent), modifier = Modifier.fillMaxWidth(),
+                        textStyle = TextStyle(fontFamily = Lore.font, color = Lore.ink, fontSize = Lore.body, lineHeight = 24.sp),
+                        cursorBrush = SolidColor(Lore.accent), modifier = Modifier.fillMaxWidth(),
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Text("고치기", color = TAccent, fontSize = 14.sp, modifier = Modifier.clickable { saveEdit() }.padding(vertical = 6.dp))
-                        Text("그만두기", color = TSub, fontSize = 14.sp, modifier = Modifier.clickable { editing = null }.padding(vertical = 6.dp))
+                        TextButton(onClick = { saveEdit() }) { Text("고치기") }
+                        TextButton(onClick = { editing = null }) { Text("취소", color = Lore.sub) }
                     }
                 }
             }
             val t = todos
             when {
-                t == null && failed -> Text("서랍에 연결하지 못했어요. 연결을 확인하고 다시 열어 주세요.", color = TSub, fontSize = 13.sp)
-                t == null -> Text("불러오는 중…", color = TSub, fontSize = 13.sp)
+                t == null && failed -> Notice("서버에 연결하지 못했습니다.", onRetry = { failed = false; scope.launch { reload() } })
+                t == null -> Notice("불러오는 중…")
                 else -> {
                     if (t.proposed.isNotEmpty()) {
-                        Text("기록에서 찾은 할 일", color = TSub, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
+                        SectionTitle("확인할 제안 ${t.proposed.size}건")
                         t.proposed.forEach { item -> ProposedRow(item, onAccept = { act(item.id, "accept") }, onDismiss = { act(item.id, "dismiss") }, onEdit = { edit(item) }) }
                         androidx.compose.foundation.layout.Spacer(Modifier.size(6.dp))
                     }
                     if (t.open.isEmpty() && t.proposed.isEmpty()) {
-                        Text(
-                            if (t.extracting) "기록에서 할 일을 찾고 있어요…" else "지금 할 일이 없어요. 하고 싶은 일이 있으면 아래에 말해 주세요.",
-                            color = TSub, fontSize = 14.sp, lineHeight = 22.sp,
-                        )
+                        Notice(if (t.extracting) "기록에서 할 일을 찾는 중…" else "할 일이 없습니다. 아래에서 추가할 수 있습니다.")
                     }
+                    if (t.open.isNotEmpty()) SectionTitle("할 일 ${t.open.size}건")
                     t.open.forEach { item ->
                         TodoRow(item, done = false, onToggle = { act(item.id, "done") }, onDismiss = { act(item.id, "dismiss") }, onEdit = { edit(item) })
                     }
-                    if (t.open.isNotEmpty() && t.extracting) Text("더 찾고 있어요…", color = TSub, fontSize = 12.sp)
+                    if (t.open.isNotEmpty() && t.extracting) Text("더 찾고 있어요…", color = Lore.sub, fontSize = Lore.small)
                     if (t.done.isNotEmpty()) {
-                        Text("끝낸 일", color = TSub, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, top = 14.dp))
+                        SectionTitle("완료")
                         t.done.forEach { item -> TodoRow(item, done = true, onToggle = { act(item.id, "reopen") }, onDismiss = null) }
                     }
                 }
             }
             androidx.compose.foundation.layout.Spacer(Modifier.size(12.dp))
         }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)
-                .clip(RoundedCornerShape(28.dp)).background(TSurface).border(1.dp, TLine, RoundedCornerShape(28.dp))
-                .padding(start = 20.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        InputBar {
             Box(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {
-                if (input.isEmpty()) Text("할 일 말하기…", color = TSub, fontSize = 15.sp)
+                if (input.isEmpty()) Text("할 일 추가", color = Lore.sub, fontSize = Lore.body)
                 BasicTextField(
                     value = input, onValueChange = { input = it }, maxLines = 2,
-                    textStyle = TextStyle(color = TText, fontSize = 15.sp, lineHeight = 22.sp),
-                    cursorBrush = SolidColor(TAccent), modifier = Modifier.fillMaxWidth(),
+                    textStyle = TextStyle(fontFamily = Lore.font, color = Lore.ink, fontSize = Lore.body, lineHeight = 24.sp),
+                    cursorBrush = SolidColor(Lore.accent), modifier = Modifier.fillMaxWidth(),
                 )
             }
             IconCircle(label = "추가", enabled = input.isNotBlank(), filled = true, onClick = {
                 val text = input.trim(); input = ""
                 scope.launch { DiaryClient.addTodo(context, text); reload() }
-            }) { Icon(Lucide.Up, contentDescription = null, tint = if (input.isNotBlank()) Color(0xFF0E1630) else Color(0xFF6F7785), modifier = Modifier.size(22.dp)) }
+            }) { Icon(Lucide.Up, contentDescription = null, tint = if (input.isNotBlank()) Lore.onAccent else Lore.sub, modifier = Modifier.size(22.dp)) }
         }
     }
 }
 
-/** 비서의 제안: 받으면(+) 할 일이 되고, 지우면(×) 다시 올리지 않는다. */
+/** 기록에서 찾은 제안: 추가하면 할 일이 되고, 제외하면 다시 올리지 않는다. */
 @Composable
 private fun ProposedRow(item: DiaryClient.Todo, onAccept: () -> Unit, onDismiss: () -> Unit, onEdit: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).border(1.dp, TLine, RoundedCornerShape(16.dp))
-            .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Column(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(Lore.radius)).background(Lore.card).padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 6.dp),
     ) {
         Column(
-            modifier = Modifier.weight(1f).clickable(onClick = onEdit).semantics { contentDescription = "이름 고치기" }.padding(vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+            modifier = Modifier.fillMaxWidth().clickable(onClickLabel = "이름 고치기", role = Role.Button, onClick = onEdit).padding(vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(item.title, fontSize = 15.sp, lineHeight = 22.sp, color = TText)
-            val meta = listOf(item.source.takeIf { it.isNotBlank() }?.let { "${it}에서" }, item.due.takeIf { it.isNotBlank() })
-                .filterNotNull().joinToString(" · ")
-            if (meta.isNotEmpty()) Text(meta, fontSize = 12.sp, color = TSub)
+            Text(item.title, style = MaterialTheme.typography.titleSmall, color = Lore.ink)
+            Meta(item)
         }
-        Box(
-            modifier = Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onAccept).semantics { contentDescription = "할 일로 받기" },
-            contentAlignment = Alignment.Center,
-        ) { Icon(Lucide.Check, contentDescription = null, tint = TAccent, modifier = Modifier.size(18.dp)) }
-        Box(
-            modifier = Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onDismiss).semantics { contentDescription = "아니에요" },
-            contentAlignment = Alignment.Center,
-        ) { Icon(Lucide.Close, contentDescription = null, tint = TSub, modifier = Modifier.size(18.dp)) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onAccept, shape = MaterialTheme.shapes.small) { Text("추가") }
+            OutlinedButton(onClick = onDismiss, shape = MaterialTheme.shapes.small) { Text("제외") }
+        }
     }
+}
+
+/** 어디서 찾았고 언제까지인지. 기한이 오늘이거나 지났으면 강조한다. */
+@Composable
+private fun Meta(item: DiaryClient.Todo) {
+    val meta = listOf(item.source, item.due).filter { it.isNotBlank() }.joinToString(" · ")
+    if (meta.isEmpty()) return
+    val due = runCatching { LocalDate.parse(item.due) }.getOrNull()
+    val late = due != null && !due.isAfter(LocalDate.now())
+    Text(meta, style = MaterialTheme.typography.bodySmall, color = if (late) Lore.danger else Lore.sub)
 }
 
 @Composable
 private fun TodoRow(item: DiaryClient.Todo, done: Boolean, onToggle: () -> Unit, onDismiss: (() -> Unit)?, onEdit: (() -> Unit)? = null) {
-    Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (done) Color.Transparent else TSurface)
-            .then(if (done) Modifier else Modifier.border(1.dp, TLine, RoundedCornerShape(16.dp)))
-            .padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            modifier = Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onToggle)
+            modifier = Modifier.size(Lore.touch).clip(CircleShape).clickable(onClick = onToggle)
                 .semantics { contentDescription = if (done) "다시 열기" else "끝냈어요" },
             contentAlignment = Alignment.Center,
         ) {
             Box(
-                modifier = Modifier.size(24.dp).clip(CircleShape)
-                    .then(if (done) Modifier.background(Color(0xFF3C4A66)) else Modifier.border(2.dp, Color(0xFF5A6577), CircleShape)),
+                modifier = Modifier.size(22.dp).clip(RoundedCornerShape(6.dp))
+                    .then(if (done) Modifier.background(Lore.sub) else Modifier.border(2.dp, Lore.edge, RoundedCornerShape(6.dp))),
                 contentAlignment = Alignment.Center,
-            ) { if (done) Icon(Lucide.Check, contentDescription = null, tint = Color(0xFFC9D6F5), modifier = Modifier.size(15.dp)) }
+            ) { if (done) Icon(Lucide.Check, contentDescription = null, tint = Lore.ground, modifier = Modifier.size(15.dp)) }
         }
         Column(
             modifier = Modifier.weight(1f)
@@ -233,21 +213,18 @@ private fun TodoRow(item: DiaryClient.Todo, done: Boolean, onToggle: () -> Unit,
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Text(
-                item.title, fontSize = 15.sp, lineHeight = 22.sp,
-                color = if (done) TSub else TText, textDecoration = if (done) TextDecoration.LineThrough else null,
+                item.title, fontSize = Lore.body, lineHeight = 24.sp,
+                color = if (done) Lore.sub else Lore.ink, textDecoration = if (done) TextDecoration.LineThrough else null,
             )
-            if (done && item.auto) Text("답장을 보내서 자동으로 끝냈어요", fontSize = 12.sp, color = TSub)
-            if (!done) {
-                val meta = listOf(item.source.takeIf { it.isNotBlank() }?.let { "${it}에서" }, item.due.takeIf { it.isNotBlank() })
-                    .filterNotNull().joinToString(" · ")
-                if (meta.isNotEmpty()) Text(meta, fontSize = 12.sp, color = TSub)
-            }
+            if (done && item.auto) Text("답장을 보내서 자동으로 끝냈어요", fontSize = Lore.small, color = Lore.sub)
+            if (!done) Meta(item)
         }
         if (onDismiss != null) {
             Box(
-                modifier = Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onDismiss).semantics { contentDescription = "지우기" },
+                modifier = Modifier.size(Lore.touch).clip(CircleShape).clickable(onClick = onDismiss).semantics { contentDescription = "지우기" },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Lucide.Close, contentDescription = null, tint = TSub, modifier = Modifier.size(18.dp)) }
+            ) { Icon(Lucide.Close, contentDescription = null, tint = Lore.sub, modifier = Modifier.size(18.dp)) }
         }
     }
+    HorizontalDivider(color = Lore.line)
 }
