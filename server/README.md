@@ -20,6 +20,7 @@ Rust 라이브러리 crate 하나(`life-server`)와 그 위의 실행 파일들�
 
 - `web/` 비어 있다. 나중에 설정·관리자 웹(로그인, 사용자 관리)이 들어갈 자리. 비서 화면은 폰 앱과 데스크톱 앱(`desktop/shell/ui/`)이 가지고, `life-ingest`는 API만 낸다.
 - `deploy/` systemd 유닛, 환경 파일 예시, 설치 스크립트.
+- 하루 기록 조회: `GET /timeline?day=YYYY-MM-DD`(날짜가 없으면 오늘)는 그날의 음성·통화·문자·앱·위치·알림·메일·일정·PC 기록을 시간순 블록(`blocks`)으로 묶고, 수집 항목마다 마지막 시각과 건수(`sources`)를 준다(`src/assistant/timeline.rs`). 폰 앱은 같은 규칙을 `DayTimeline.kt`로 기기 안에서 적용한다.
 
 ### 사서
 모든 날의 기록(메일 본문 포함·일정·폰·PC·사용자의 말)에 SQLite FTS5 색인을 얹는다. 색인은 `<data>/librarian.sqlite`(0600)이고 기록에서 언제든 다시 만드는 사본이다.
