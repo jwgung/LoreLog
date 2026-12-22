@@ -1,6 +1,6 @@
 "use strict";
-// The assistant screen, bundled in the desktop app (Tauri webview). It draws the same chat/todos/drawer the phone
-// app has, but it is NOT served to browsers — it lives in the app and talks to the server's API over the network.
+// The main window's screens, bundled in the desktop app (Tauri webview): the day's records (timeline.js), to-dos and
+// questions, one at a time by the address's hash. They are the phone app's screens, NOT served to browsers — it lives in the app and talks to the server's API over the network.
 // The server address and token come from the app's config (via Tauri commands), not a login form in the page.
 const $ = (id) => document.getElementById(id);
 const invoke = window.__TAURI__?.core?.invoke;
@@ -11,6 +11,7 @@ let wrong = null;      // the summary sentence the user is correcting
 let busy = false;
 let askOpen = false;   // the structure question (#63) is the last line: the next message answers it
 const ASK_SHOWN = "lorelog.askShown";
+const ASK_HINT = "오늘 일이나 기록에 대해 질문";
 
 // The diary day rolls over at 04:00 (same as the phone app).
 function diaryDay() {
@@ -49,7 +50,7 @@ function showChoose(msg = "") {
   $("chooseError").textContent = msg;
 }
 async function choose(mode) {
-  $("chooseError").textContent = mode === "host" ? "서버를 띄우는 중…" : "";
+  $("chooseError").textContent = mode === "host" ? "서버를 시작하는 중…" : "";
   try {
     await invoke("choose_mode", { mode });
     $("choose").hidden = true;
@@ -111,8 +112,8 @@ function sourcesLine(after, sources) {
 }
 
 function renderSummary(draft) {
-  const box = el("div", "summary");
-  box.append(el("h2", "", "오늘 하루, 이렇게 정리해 봤어요"));
+  const box = el("div", "summary box");
+  box.append(el("h2", "", "하루 요약"));
   const ul = el("ul");
   for (const s of draft.summary || []) {
     const b = el("button", "", s);
@@ -129,14 +130,14 @@ function renderSummary(draft) {
     ul.append(li);
   }
   box.append(ul, el("p", "hint", "틀린 문장이 있으면 눌러서 맞는 내용을 알려 주세요. 가만히 두면 맞는 것으로 알아요."));
-  $("thread").append(box);
+  return box;
 }
 
 function setWrong(s) {
   wrong = s;
   $("wrongChip").hidden = !s;
   $("wrongText").textContent = s ? `이 문장이 틀렸어요: ${s}` : "";
-  $("input").placeholder = s ? "맞는 내용을 알려 주세요" : "오늘 하루에 대해 말해 주세요";
+  $("input").placeholder = s ? "맞는 내용을 알려 주세요" : ASK_HINT;
   if (s) $("input").focus();
 }
 $("wrongClear").addEventListener("click", () => {
@@ -144,30 +145,53 @@ $("wrongClear").addEventListener("click", () => {
   setWrong(null);
 });
 
+// A day's summary, asked once a day for both the records and the questions screen: { draft } or { error }. The server
+// may have to make it first, which can take a minute or two.
+const drafts = new Map();
+function draftOf(day) {
+  if (!drafts.has(day)) {
+    const p = readDraft(day);
+    drafts.set(day, p);
+    p.then((r) => r.error && drafts.delete(day), () => drafts.delete(day));   // ask again next time
+  }
+  return drafts.get(day);
+}
+async function readDraft(day) {
+  for (let i = 0; i < 60; i++) {
+    const r = await api(`/diary/${day}`);
+    if (r.status === 200) return { draft: r.data };
+    if (r.status !== 202) return { error: String(r.data.error || r.status) };
+    await new Promise((ok) => setTimeout(ok, 3000));
+  }
+  return { error: "요약이 오래 걸립니다. 잠시 뒤에 다시 시도하세요." };
+}
+
 async function loadChat() {
-  const day = diaryDay();
+  try { await fillChat(diaryDay()); }
+  catch (e) {
+    const wait = $("thread").querySelector(".msg.pending");
+    if (wait) { wait.classList.remove("pending"); wait.textContent = "서버에 연결하지 못했어요."; }
+    throw e;
+  }
+}
+async function fillChat(day) {
   $("dayLabel").textContent = new Date(day + "T00:00").toLocaleDateString("ko-KR", { month: "long", day: "numeric", weekday: "short" });
   $("thread").replaceChildren();
-  const pending = bubble("assistant", "오늘을 정리하는 중이에요…");
+  const pending = bubble("assistant", "하루 요약을 만들고 있어요…");
   pending.classList.add("pending");
-  let draft = null;
-  for (let i = 0; i < 60 && !draft; i++) {   // generation can take a minute or two
-    const r = await api(`/diary/${day}`);
-    if (r.status === 200) draft = r.data;
-    else if (r.status === 202) await new Promise((ok) => setTimeout(ok, 3000));
-    else { pending.textContent = `정리하지 못했어요. (${r.data.error || r.status})`; break; }
-  }
-  if (!draft) { if (pending.isConnected && pending.classList.contains("pending") && /정리하는/.test(pending.textContent)) pending.textContent = "정리가 오래 걸리고 있어요. 잠시 뒤 새로고침해 주세요."; return; }
-  pending.remove();
-  renderSummary(draft);
+  // what was said today is there at once, without waiting for the summary
   const hist = (await api(`/diary/${day}/chat`)).data.messages || [];
-  // the structure question not answered yet (#63), shown once: the day's question then waits
-  const ask = typeof draft.ask === "string" && draft.ask && localStorage.getItem(ASK_SHOWN) !== draft.ask ? draft.ask : "";
-  if (!hist.length && draft.question && !ask) bubble("assistant", draft.question);
   for (const m of hist) {
     const b = bubble(m.role, m.text, m.wrong);
     if (m.role === "assistant") sourcesLine(b, m.sources);   // what an answer quoted, kept with it
   }
+  const { draft, error } = await draftOf(day);
+  if (!draft) { pending.classList.remove("pending"); pending.textContent = `하루 요약을 만들지 못했어요. (${error})`; return; }
+  pending.replaceWith(renderSummary(draft));
+  const spoken = hist.length || $("thread").querySelector(".msg.user");
+  // the structure question not answered yet (#63), shown once: the day's question then waits
+  const ask = typeof draft.ask === "string" && draft.ask && localStorage.getItem(ASK_SHOWN) !== draft.ask ? draft.ask : "";
+  if (!spoken && draft.question && !ask) bubble("assistant", draft.question);
   if (ask) {
     bubble("assistant", ask);
     localStorage.setItem(ASK_SHOWN, ask);
@@ -215,6 +239,14 @@ $("composer").addEventListener("submit", (ev) => {
 $("input").addEventListener("keydown", (ev) => {
   if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); $("composer").requestSubmit(); }
 });
+$("quickAsk").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const text = $("quickText").value.trim();
+  if (!text || busy) return;
+  $("quickText").value = "";
+  location.hash = "#ask";
+  send(text);
+});
 function autosize() { const i = $("input"); i.style.height = "auto"; i.style.height = Math.min(i.scrollHeight, 160) + "px"; }
 $("input").addEventListener("input", autosize);
 
@@ -251,9 +283,10 @@ function micState(state) {   // idle | rec | work
   m.classList.toggle("rec", state === "rec");
   m.disabled = state === "work";
   m.innerHTML = state === "rec" ? ICON_STOP : ICON_MIC;
-  m.title = m.ariaLabel = state === "rec" ? "끝내기" : "말하기";
+  m.title = state === "rec" ? "끝내기" : "말하기";
+  m.setAttribute("aria-label", m.title);
   if (state === "work") $("input").placeholder = "받아 적는 중…";
-  else if (!wrong) $("input").placeholder = "오늘 하루에 대해 말해 주세요";
+  else if (!wrong) $("input").placeholder = ASK_HINT;
 }
 async function startRecording() {
   if (!navigator.mediaDevices?.getUserMedia) { $("input").placeholder = "마이크를 쓸 수 없어요"; return; }
@@ -289,38 +322,53 @@ $("mic").addEventListener("click", () => (rec ? rec.mr.stop() : startRecording()
 const ICON_CHECK = '<svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>';
 const ICON_X = '<svg viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
 function iconButton(svg, label, onClick) {
-  const b = el("button");
+  const b = el("button", "icon");
   b.type = "button";
-  b.title = b.ariaLabel = label;
+  b.title = label;
+  b.setAttribute("aria-label", label);
   b.innerHTML = svg;   // constant markup defined above, never user text
   b.addEventListener("click", onClick);
   return b;
 }
 async function actTodo(id, action) { await api(`/todos/${id}`, { action }); await loadTodos(false); }
 
-const ICON_PLUS = '<svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>';
+// Where it was found and when it is due; a due day that is today or past stands out.
+function metaLine(t) {
+  const meta = [t.source, t.due].filter(Boolean).join(" · ");
+  const late = /^\d{4}-\d{2}-\d{2}$/.test(t.due || "") && t.due <= new Date().toLocaleDateString("sv-SE");
+  return meta ? el("div", late ? "src late" : "src", meta) : "";
+}
+function textButton(cls, label, onClick) {
+  const b = el("button", cls, label);
+  b.type = "button";
+  b.addEventListener("click", onClick);
+  return b;
+}
 
 // A proposal the assistant found in the records: the user takes it (it becomes a to-do) or dismisses it.
 function proposedRow(t) {
   const li = el("li", "todo proposed");
-  const body = el("div", "t");
-  body.append(document.createTextNode(t.title));
-  const meta = [t.source, t.due].filter(Boolean).join(" · ");
-  if (meta) body.append(el("div", "src", meta));
-  li.append(body, iconButton(ICON_PLUS, "할 일로 받기", () => actTodo(t.id, "accept")), iconButton(ICON_X, "아니에요", () => actTodo(t.id, "dismiss")));
+  const body = el("div", "t", t.title);
+  body.append(metaLine(t));
+  const acts = el("div", "acts");
+  acts.append(textButton("btn", "추가", () => actTodo(t.id, "accept")), textButton("btn secondary", "제외", () => actTodo(t.id, "dismiss")));
+  li.append(body, acts);
   return li;
 }
 
 function todoRow(t, done) {
   const li = el("li", `todo${done ? " done" : ""}`);
   const body = el("div", "t");
-  body.append(document.createTextNode(t.title));
-  const meta = [t.source, t.due].filter(Boolean).join(" · ");
-  if (meta) body.append(el("div", "src", meta));
-  if (done && t.auto) body.append(el("div", "auto", "답장을 보내서 자동으로 끝냈어요"));
-  li.append(body);
-  if (done) li.append(iconButton(ICON_X, "다시 열기", () => actTodo(t.id, "reopen")));
-  else li.append(iconButton(ICON_CHECK, "끝냈어요", () => actTodo(t.id, "done")), iconButton(ICON_X, "필요 없어요", () => actTodo(t.id, "dismiss")));
+  body.append(el(done ? "s" : "span", "", t.title));
+  if (!done) {
+    body.append(metaLine(t));
+    const check = iconButton(`<span>${ICON_CHECK}</span>`, "완료", () => actTodo(t.id, "done"));
+    check.className = "icon check";
+    li.append(check, body, iconButton(ICON_X, "삭제", () => actTodo(t.id, "dismiss")));
+  } else {
+    if (t.auto) body.append(el("div", "auto", "답장을 보내서 자동으로 완료됨"));
+    li.append(body, textButton("btn text", "다시 열기", () => actTodo(t.id, "reopen")));
+  }
   return li;
 }
 
@@ -334,8 +382,9 @@ async function loadTodos(extract) {
   $("todoOpen").replaceChildren(...(data.open || []).map((t) => todoRow(t, false)));
   $("todoDone").replaceChildren(...(data.done || []).map((t) => todoRow(t, true)));
   const n = (data.open || []).length + proposed.length;
-  $("todoBadge").hidden = n === 0;
-  $("todoBadge").textContent = n;
+  Nav.todos(n);
+  $("todoNone").textContent = "할 일이 없습니다.";
+  $("todoNone").hidden = n > 0 || !!data.extracting;
   $("extracting").hidden = !data.extracting;
   clearTimeout(todoTimer);
   if (data.extracting) todoTimer = setTimeout(() => loadTodos(false), 4000);
@@ -348,82 +397,15 @@ $("todoAdd").addEventListener("submit", async (ev) => {
   await api("/todos", { text });
   await loadTodos(false);
 });
-$("btnTodos").addEventListener("click", () => document.querySelector("main").classList.toggle("showTodos"));
 
-// ---------- drawer: which messengers may feed the diary ----------
-let senderRows = [];
-let rawAllow = [];
-async function openDrawer() {
-  $("drawer").hidden = false;
-  $("senderMsg").textContent = "";
-  const [s, a] = await Promise.all([api("/diary/senders"), api("/diary/allow")]);
-  senderRows = Array.isArray(s.data) ? s.data : [];
-  rawAllow = a.data.allow || [];
-  const groups = new Map();
-  for (const r of senderRows) { if (!groups.has(r.label)) groups.set(r.label, []); groups.get(r.label).push(r); }
-  const root = $("senders");
-  root.replaceChildren();
-  if (!senderRows.length) root.append(el("p", "muted", "최근 14일 동안 알림을 보낸 상대가 없어요."));
-  for (const [label, rows] of groups) {
-    const g = el("div", "group");
-    const h = el("h4", "", label);
-    const all = el("button", "", "모두 선택");
-    all.type = "button";
-    all.addEventListener("click", () => {
-      const boxes = g.querySelectorAll("input");
-      const target = [...boxes].some((b) => !b.checked);
-      boxes.forEach((b) => (b.checked = target));
-      all.textContent = target ? "모두 해제" : "모두 선택";
-    });
-    h.append(all);
-    g.append(h);
-    for (const r of rows) {
-      const lab = el("label", "sender");
-      const cb = el("input");
-      cb.type = "checkbox";
-      cb.checked = r.allowed;
-      cb.dataset.key = `${r.label}: ${r.title}`;
-      lab.append(cb, el("span", "", r.title), el("span", "n", `${r.count}건`));
-      g.append(lab);
-    }
-    root.append(g);
-  }
+// ---------- which screen ----------
+function view() {
+  const v = ["records", "todos", "ask"].find((x) => location.hash === "#" + x) || "records";
+  $("views").dataset.view = v;
+  Nav.select(v);
+  if (v === "ask") { scrollDown(); $("input").focus(); }
 }
-$("saveSenders").addEventListener("click", async () => {
-  const shown = new Set(senderRows.map((r) => `${r.label}: ${r.title}`));
-  // keep what the list cannot show (an "app: *" rule, or a sender that has not written in 14 days)
-  const keep = rawAllow.filter((k) => !shown.has(k));
-  const checked = [...document.querySelectorAll("#senders input:checked")].map((b) => b.dataset.key);
-  const r = await api("/diary/senders", { allow: [...keep, ...checked] });
-  $("senderMsg").textContent = r.status === 200 ? "저장했어요. 다음 정리부터 반영돼요." : "저장하지 못했어요.";
-});
-$("btnDrawer").addEventListener("click", () => openDrawer().catch(onError));
-$("drawerClose").addEventListener("click", () => ($("drawer").hidden = true));
-$("drawer").addEventListener("click", (ev) => { if (ev.target === $("drawer")) $("drawer").hidden = true; });
-$("toSettings").addEventListener("click", () => { location.href = "settings.html"; });
-$("toGraph").addEventListener("click", () => { location.href = "graph.html"; });
-$("toSchedule").addEventListener("click", () => { location.href = "schedule.html"; });
-document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") $("drawer").hidden = true; });
-
-// ---------- update: a newer version of this app is published (installed only when the user clicks) ----------
-async function checkUpdate() {
-  const u = await invoke("update_check").catch(() => null);
-  if (!u) return;
-  $("updateText").textContent = `새 버전 ${u.version}이 있어요`;
-  $("updateBox").hidden = false;
-  $("updateDot").hidden = false;
-}
-$("updateInstall").addEventListener("click", async () => {
-  const btn = $("updateInstall");
-  btn.disabled = true;
-  $("updateText").textContent = "내려받아 설치하는 중… 끝나면 다시 켜져요";
-  try {
-    await invoke("update_install");   // the app restarts into the new version
-  } catch (e) {
-    $("updateText").textContent = String(e);
-    btn.disabled = false;
-  }
-});
+window.addEventListener("hashchange", view);
 
 // ---------- start ----------
 function onError(e) {
@@ -440,11 +422,16 @@ async function start() {
     $("input").value = ask.slice(0, 500);
     autosize();
     $("input").focus();
-    history.replaceState(null, "", "index.html");
+    history.replaceState(null, "", "index.html#ask");
   }
-  try {
-    await Promise.all([loadChat(), loadTodos(true)]);
-  } catch (e) { onError(e); }
+  view();
+  Timeline.start();
+  loadChat().catch(onError);
+  loadTodos(true).catch((e) => {
+    $("todoNone").textContent = "할 일을 불러오지 못했습니다.";
+    $("todoNone").hidden = false;
+    onError(e);
+  });
 }
 
 // Read the server address and token from the app's config (set in settings). If not configured, show setup.
@@ -453,7 +440,7 @@ async function boot() {
   try {
     const s = await invoke("server_config");   // { mode, base, token }
     if (!s.mode) { showChoose(); return; }
-    if (s.host_error) { showChoose(`이 PC의 서버를 띄우지 못했습니다: ${s.host_error}`); return; }
+    if (s.host_error) { showChoose(`이 PC의 서버를 시작하지 못했습니다: ${s.host_error}`); return; }
     // a new vault on this PC with no model yet: the first-run guide (#69), until the user closes it once
     if (s.mode === "host" && !localStorage.getItem("lorelog.welcomeDone")) {
       const m = await invoke("models_get").catch(() => null);
@@ -468,4 +455,3 @@ async function boot() {
 }
 
 boot();
-if (invoke) checkUpdate();

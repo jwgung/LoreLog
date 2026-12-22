@@ -74,13 +74,13 @@ async function show(id) {
   if (same.length) box.append(el("div", "같은 조직: " + same.join(", "), "gnames"));
   if (node.kind === "org" && !node.id.startsWith("org:~")) {
     const domain = node.id.slice(4);
-    const row = el("div", undefined, "grow");
-    const name = el("input"); name.placeholder = "내가 부르는 이름";
-    const addName = el("button", "이름 더하기", "gbtn");
+    const row = el("div", undefined, "gadd");
+    const name = el("input"); name.placeholder = "다른 이름";
+    const addName = el("button", "이름 추가", "gbtn");
     addName.onclick = () => name.value.trim() &&
       correct({ ref: "org:" + domain, wrong: node.name || domain, right: name.value.trim() }, () => show(id));
     const other = el("input"); other.placeholder = "같은 조직의 다른 도메인";
-    const link = el("button", "같은 조직으로 잇기", "gbtn");
+    const link = el("button", "같은 조직으로 연결", "gbtn");
     link.onclick = () => other.value.trim() &&
       correct({ ref: "org:" + domain, wrong: domain, right: "org:" + other.value.trim().replace(/^org:/, "") }, () => show(id));
     row.append(name, addName, other, link);
@@ -101,14 +101,15 @@ async function show(id) {
     tr.append(ev);
     const act = el("td");
     if (e.origin !== "rule") { // the model's, or one the user already corrected
-      const fix = el("button", "고치기", "gbtn small");
+      const fix = el("button", "수정", "gbtn");
       fix.onclick = () => {
         const v = prompt("맞는 이름이나 상태를 적어 주세요", e.label);
         if (v && v.trim() && v.trim() !== e.label) correct({ ref: "edge:" + e.key, wrong: e.label || e.rel, right: v.trim() }, () => show(id));
       };
-      const drop = el("button", "틀림", "gbtn small");
+      const drop = el("button", "삭제", "gbtn");
       drop.onclick = () => confirm("이 관계를 지울까요? 근거 기록은 그대로 남습니다.") &&
         correct({ ref: "edge:" + e.key, wrong: `${REL[e.rel] || e.rel} ${e.other_name} ${e.label}`.trim(), right: "-" }, () => show(id));
+      act.className = "gacts";
       act.append(fix, drop);
     } else {
       act.append(el("span", "메일 머리말", "gev"));

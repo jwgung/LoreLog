@@ -1,6 +1,7 @@
 // The settings page. It talks to the Rust shell through tauri invoke; the shell owns the config and, when the vault is
 // on this PC, the server's settings. Every value from the shell goes into the page as text (textContent / value).
 import { initSources, loadSources } from "./sources.js";
+import { loadSenders } from "./senders.js";
 import { LAN_NOTE, chosenIsLan, fillAddresses, noAddressNote, wireSameWifi } from "./reach.js";
 
 const { invoke } = window.__TAURI__.core;
@@ -11,17 +12,43 @@ const el = (tag, text) => { const e = document.createElement(tag); if (text !== 
 
 let token = "";
 
+// ---------- categories: one at a time, kept in the address so that the page opens where it was ----------
+// Those marked data-host are about the server on this PC and show only when it runs here.
+const cats = [...document.querySelectorAll("#cats [data-cat]")];
+function showCat() {
+  const wanted = cats.find((b) => !b.hidden && "#" + b.dataset.cat === location.hash) || cats[0];
+  for (const b of cats) b === wanted ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
+  for (const s of document.querySelectorAll("section[data-cat]")) s.hidden = s.dataset.cat !== wanted.dataset.cat;
+}
+for (const b of cats) b.onclick = () => { msg("", true); location.hash = b.dataset.cat; };
+window.addEventListener("hashchange", showCat);
+
+// ---------- a newer version of this app is published (installed only when the user clicks) ----------
+window.Nav.update().then((u) => {
+  if (!u) return;
+  $("updateText").textContent = `새 버전 ${u.version}이 있습니다.`;
+  $("updateBox").hidden = false;
+});
+$("updateInstall").onclick = async () => {
+  $("updateInstall").disabled = true;
+  $("updateText").textContent = "내려받아 설치하는 중… 끝나면 다시 시작합니다.";
+  try { await invoke("update_install"); }   // the app restarts into the new version
+  catch (e) { $("updateText").textContent = String(e); $("updateInstall").disabled = false; }
+};
+
 async function load() {
   let cfg;
   try { cfg = await invoke("server_config"); } catch (e) { msg("설정을 읽지 못했습니다: " + e, false); return; }
   const host = cfg.mode === "host";
   $("hostBox").hidden = !host;
   $("connectBox").hidden = host;
-  $("hostOnly").hidden = !host || !!cfg.host_error;
+  for (const b of cats) if ("host" in b.dataset) b.hidden = !host || !!cfg.host_error;
+  showCat();
+  loadSenders(cfg);
   $("welcomeBox").hidden = !host;
   if (host) {
     token = cfg.token || "";
-    if (cfg.host_error) msg("이 PC의 서버를 띄우지 못했습니다: " + cfg.host_error, false);
+    if (cfg.host_error) msg("이 PC의 서버를 시작하지 못했습니다: " + cfg.host_error, false);
     else await loadHost().catch((e) => msg("설정을 읽지 못했습니다: " + e, false));
   }
   try {
@@ -91,12 +118,12 @@ $("copyAddr").onclick = () => copy($("devAddr").value, "주소");
 $("copyToken").onclick = () => copy(token, "토큰");
 
 $("toConnect").onclick = async () => {
-  if (!confirm("이 앱이 서버를 멈추고 다른 곳의 서버에 연결합니다. 이 PC의 기록은 지우지 않고 그대로 둡니다. 바꿀까요?")) return;
+  if (!confirm("이 앱의 서버를 중지하고 다른 서버에 연결합니다. 이 PC의 기록은 지우지 않고 그대로 둡니다. 바꿀까요?")) return;
   try { await invoke("choose_mode", { mode: "connect" }); location.reload(); } catch (e) { msg(String(e), false); }
 };
 $("toHost").onclick = async () => {
-  if (!confirm("이 PC에 서랍을 두고 이 앱이 서버를 돌립니다. 다른 서버의 기록은 옮겨지지 않습니다. 바꿀까요?")) return;
-  msg("서버를 띄우는 중…", true);
+  if (!confirm("이 PC를 서버로 쓰고 이 앱이 서버를 실행합니다. 다른 서버의 기록은 옮겨지지 않습니다. 바꿀까요?")) return;
+  msg("서버를 시작하는 중…", true);
   try { await invoke("choose_mode", { mode: "host" }); location.reload(); } catch (e) { msg(String(e), false); }
 };
 
@@ -130,7 +157,7 @@ $("modelCheck").onclick = async () => {
 };
 
 // ---------- sync ----------
-const JOB = { mail: "메일", files: "첨부", calendar: "일정", contacts: "주소록", librarian: "색인", graph: "그래프", backup: "백업" };
+const JOB = { mail: "메일", files: "첨부", calendar: "일정", contacts: "주소록", librarian: "색인", graph: "관계 그래프", backup: "백업" };
 let polling = null;
 async function loadSync() {
   const st = await invoke("sync_status").catch(() => null);
@@ -242,7 +269,7 @@ $("asks").onchange = async () => {
 $("save").onclick = async () => {
   try {
     await invoke("save_settings", { url: $("url").value, token: $("token").value || null });
-    location.href = "index.html";   // back to the assistant, which now reads the saved config
+    location.href = "index.html";   // the first screen, which now reads the saved config
   } catch (e) { msg(String(e), false); }
 };
 

@@ -7,26 +7,26 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="app.css" />
 </head>
-<body class="form">
+<body class="form guide">
   <h1>처음 설정</h1>
-  <p class="sub">다섯 단계면 첫 대화까지 갑니다. 아무 단계나 건너뛰어도 되고, 나중에 설정 → '처음 설정 안내'에서 다시 엽니다.</p>
+  <p class="sub">다섯 단계입니다. 건너뛴 단계는 나중에 설정 → 서버 연결 → '처음 설정 안내'에서 다시 열 수 있습니다.</p>
   <ol class="steps" id="steps">
-    <li>① 서랍</li><li>② 모델</li><li>③ 메일·일정</li><li>④ 폰</li><li>⑤ 첫 동기화</li>
+    <li>① 서버</li><li>② 모델</li><li>③ 메일·일정</li><li>④ 폰</li><li>⑤ 첫 동기화</li>
   </ol>
   <p id="hostErr" class="msg err"></p>
 
   <!-- ① the vault: chosen on the first screen (index.html) -->
   <section data-step="0">
-    <h2>① 서랍은 이 PC에 있습니다</h2>
-    <p>기록, 메일·일정 노트, 검색 색인이 모두 이 PC에 쌓입니다. 이 앱이 서버를 돌리고, 폰과 다른 PC는 이 PC로 보냅니다.</p>
+    <h2>① 이 PC가 서버입니다</h2>
+    <p>기록, 메일·일정 노트, 검색 색인이 모두 이 PC에 쌓입니다. 이 앱이 서버를 실행하고, 폰과 다른 PC는 이 PC로 보냅니다.</p>
     <p id="vaultDir" class="note"></p>
-    <p class="sub">다른 곳(상시 서버)의 서랍을 쓰려면 설정의 '다른 곳의 서랍에 연결하기로 바꾸기'를 누릅니다. 데이터는 옮겨지지 않습니다.</p>
+    <p class="sub">상시 실행하는 다른 서버를 쓰려면 설정의 '다른 서버에 연결'을 누릅니다. 데이터는 옮겨지지 않습니다.</p>
   </section>
 
   <!-- ② the model -->
   <section data-step="1" hidden>
     <h2>② 대화 모델</h2>
-    <p>비서와 사서는 내가 정한 모델(OpenAI 호환 주소)에게 묻습니다. 내 기록이 이 주소로 가므로 내 PC나 내가 믿는 서버만 넣으세요. 기본 주소는 없습니다.</p>
+    <p>질문 답변과 기록 분석에 내가 정한 모델(OpenAI 호환 주소)을 씁니다. 내 기록이 이 주소로 가므로 내 PC나 내가 믿는 서버만 넣으세요. 기본 주소는 없습니다.</p>
     <div class="row">
       <button id="exOllama" class="secondary">Ollama 예시</button>
       <button id="exLmStudio" class="secondary">LM Studio 예시</button>
@@ -79,7 +79,7 @@
     <ul class="plain">
       <li>같은 와이파이: 아래 '같은 와이파이에서도 받기'를 켜면, 폰이 이 PC와 같은 와이파이(공유기)에 있을 때 '같은 와이파이' 주소로 닿습니다. 꺼 두면(기본) 이 PC는 와이파이에서 받지 않습니다.</li>
       <li>Tailscale: 이 PC와 폰에 설치하고 같은 계정으로 로그인합니다: <button id="openTailscale" class="link">tailscale.com/download</button></li>
-      <li>폰에 LoreLog 앱(Releases의 APK)을 설치하고 열면 '서랍 연결'에서 연결 코드를 붙여 넣습니다.</li>
+      <li>폰에 LoreLog 앱(Releases의 APK)을 설치하고 설정 → 서버 연결에서 연결 코드를 붙여 넣습니다.</li>
     </ul>
     <label class="check plain"><input id="sameWifi" type="checkbox" /> 같은 와이파이에서도 받기</label>
     <p id="sameWifiNote" class="note"></p>
@@ -88,7 +88,7 @@
     <p id="devAddrNote" class="note"></p>
     <p id="lanNote" class="warn" hidden></p>
     <label>연결 코드</label>
-    <p class="warn">연결 코드에는 토큰이 들어 있습니다. 코드를 아는 기기는 이 서랍에 쓰고 읽을 수 있으니 내 폰에만 넣고, 메신저나 메일로 남에게 보내지 마세요.</p>
+    <p class="warn">연결 코드에는 토큰이 들어 있습니다. 코드를 아는 기기는 이 서버의 기록을 읽고 쓸 수 있으니 내 폰에만 넣고, 메신저나 메일로 남에게 보내지 마세요.</p>
     <div class="row">
       <button id="codeShow" class="secondary">연결 코드 보기</button>
       <button id="codeCopy" class="secondary" hidden>복사</button>
