@@ -173,6 +173,7 @@ static ROUTES: LazyLock<Vec<(Method, Regex, Handler)>> = LazyLock::new(|| {
         (Method::POST, r("/corrections"), correction_post),
         (Method::POST, r("/assistant/ahead"), ahead_post),
         (Method::GET, r(&format!("/schedule(?:\\?from={DAY}&to={DAY})?")), schedule_get),
+        (Method::GET, r(&format!("/timeline(?:\\?day={DAY})?")), timeline_get),
         (Method::GET, r("/graph/search\\?q=([^&]{0,300})"), graph_search),
         (Method::GET, r("/graph/node\\?id=([^&]{1,600})"), graph_node),
         (Method::GET, r(&format!("/diary/{DAY}(\\?refresh=1)?")), draft_get),
@@ -408,6 +409,19 @@ fn schedule_get(app: &App, req: &Request, caps: &regex::Captures) -> Result<Repl
         }
         Err(e) => Err(internal(req, &e.to_string())),
     }
+}
+
+/// The records of a day (today when none is asked) in time order, as blocks (see [`crate::assistant::timeline`]).
+fn timeline_get(app: &App, _: &Request, caps: &regex::Captures) -> Result<Reply, Reply> {
+    let now = Local::now();
+    let day = match caps.get(1).map(|m| chrono::NaiveDate::parse_from_str(m.as_str(), "%Y-%m-%d")) {
+        None => now.date_naive(),
+        Some(Ok(d)) => d,
+        Some(Err(_)) => return Ok(Reply::new(400, json!({"error": "bad day"}))),
+    };
+    let mut body = crate::assistant::timeline::of_day(&app.paths, day, now.timestamp_millis()).json();
+    body["day"] = json!(day.format("%Y-%m-%d").to_string());
+    Ok(Reply::ok(body))
 }
 
 fn draft_get(app: &App, _: &Request, caps: &regex::Captures) -> Result<Reply, Reply> {

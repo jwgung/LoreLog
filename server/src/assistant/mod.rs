@@ -9,6 +9,7 @@ pub mod recall;
 pub mod schedule;
 pub mod senders;
 pub mod summary;
+pub mod timeline;
 pub mod todos;
 pub mod util;
 
