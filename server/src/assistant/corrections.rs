@@ -181,6 +181,15 @@ pub fn of_structure(paths: &Paths) -> Vec<Correction> {
     kept_where(paths, |r| matches!(r, Ref::Label(_) | Ref::Order(_)))
 }
 
+/// The words of every correction kept of what was written for the user (a summary, an answer, a to-do) or of an
+/// organization's name, as `(wrong, right)`, oldest first: where a speech hint may come from ([`crate::speech_hints`]).
+pub fn of_words(paths: &Paths) -> Vec<(String, String)> {
+    kept_where(paths, |r| matches!(r, Ref::Summary(_) | Ref::Chat(_) | Ref::Todo(_) | Ref::Org(_)))
+        .into_iter()
+        .map(|c| (c.wrong, c.right))
+        .collect()
+}
+
 fn kept_where(paths: &Paths, wanted: impl Fn(&Ref) -> bool) -> Vec<Correction> {
     let mut files = crate::assistant::util::files_like(&paths.raw().join("corrections"), "", ".ndjson");
     files.sort();
