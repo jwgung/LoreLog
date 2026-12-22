@@ -49,10 +49,10 @@ object DiaryClient {
                     )
                 }
                 202 -> Draft.Generating
-                else -> Draft.Error("서랍 응답 $code: " + (conn.errorStream?.bufferedReader()?.readText() ?: ""))
+                else -> Draft.Error("서버 응답 $code: " + (conn.errorStream?.bufferedReader()?.readText() ?: ""))
             }
         } catch (e: Exception) {
-            Draft.Error("서랍에 연결하지 못했습니다(${e.javaClass.simpleName}). 와이파이나 Tailscale 연결을 확인하세요.")
+            Draft.Error("서버에 연결하지 못했습니다(${e.javaClass.simpleName}). 와이파이나 Tailscale 연결을 확인하세요.")
         } finally {
             conn?.disconnect()
         }

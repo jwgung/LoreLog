@@ -8,12 +8,12 @@ import com.lorelog.net.HttpSink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -64,25 +64,41 @@ object LogRepository {
     private val _pendingVoice = MutableStateFlow<List<PendingAudio>>(emptyList())
     val pendingVoice: StateFlow<List<PendingAudio>> = _pendingVoice.asStateFlow()
 
-    /** 모든 수집 종류를 시간순(최신 먼저)으로 합친 타임라인. */
-    val timeline: StateFlow<List<TimelineItem>> =
+    /**
+     * 기록이 바뀔 때마다 달라지는 값. 타임라인 화면이 이것을 보고 하루를 다시 읽는다([day]). 값 자체는 뜻이 없다.
+     */
+    val changes: Flow<Int> =
         combine(
             combine(_voiceSegments, _appEvents, _screenEvents, _locations, _notifications) {
                 voice, apps, screens, locs, notifs ->
-                voice.map { TimelineItem.Voice(it) } +
-                    apps.map { TimelineItem.App(it) } +
-                    screens.map { TimelineItem.Screen(it) } +
-                    locs.map { TimelineItem.Location(it) } +
-                    notifs.map { TimelineItem.Notification(it) }
+                listOf(voice, apps.firstOrNull(), screens.firstOrNull(), locs.firstOrNull(), notifs.firstOrNull()).hashCode()
             },
             _commEvents,
             _calendarEvents,
             _pendingVoice,
-        ) { base, comms, cals, pending ->
-            (base + comms.map { TimelineItem.Comm(it) } + cals.map { TimelineItem.Calendar(it) } + pending.map { TimelineItem.Pending(it) })
-                .sortedByDescending { it.timestampMs }
-                .take(KEEP)
-        }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+            _conversations,
+        ) { base, comms, cals, pending, convs -> listOf(base, comms.firstOrNull(), cals.firstOrNull(), pending, convs).hashCode() }
+            .distinctUntilChanged()
+
+    /** [fromMs] 이상 [toMs] 미만의 하루를 화면에 보일 블록으로([DayTimeline]). */
+    suspend fun day(fromMs: Long, toMs: Long): List<DayTimeline.Block> = withContext(Dispatchers.IO) {
+        if (!::store.isInitialized) return@withContext emptyList()
+        val waiting = _pendingVoice.value.filter { it.timestampMs in fromMs until toMs }.map { TimelineItem.Pending(it) }
+        val conversations = store.conversationsSince(fromMs).filter { it.startMs < toMs }
+        DayTimeline.of(store.between(fromMs, toMs) + waiting, conversations, minOf(toMs, System.currentTimeMillis()))
+    }
+
+    /** 수집 항목의 마지막 기록 시각과 [sinceMs] 이후 건수([LogStore.lastCollected]). */
+    suspend fun lastCollected(sinceMs: Long): Map<String, Pair<Long?, Int>> = withContext(Dispatchers.IO) {
+        if (::store.isInitialized) store.lastCollected(sinceMs) else emptyMap()
+    }
+
+    /** 아직 서버로 보내지 않은 기록 수. */
+    suspend fun unsent(context: Context): Int = withContext(Dispatchers.IO) {
+        if (!::store.isInitialized) return@withContext 0
+        val prefs = context.getSharedPreferences("http_state", Context.MODE_PRIVATE)
+        store.countAfter(store.tables().associateWith { prefs.getLong("last_$it", 0L) })
+    }
 
     /** 지금 맨 앞에 있는 앱 패키지(AppUsageCollector 가 갱신, 저장하지 않음). 마이크 양보 판단에 쓴다. */
     private val _foregroundApp = MutableStateFlow<String?>(null)

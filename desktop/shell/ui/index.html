@@ -4,83 +4,81 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>비서</title>
+<title>LoreLog</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
 <div id="choose" hidden>
   <div class="choose">
-    <h1>서랍을 어디에 둘까요</h1>
-    <p>기록과 메일·일정 노트, 색인을 모두 한 곳에 둡니다. 나중에 바꿀 수 있지만 데이터는 옮겨지지 않습니다.</p>
-    <button type="button" id="chooseHost">이 PC에 두기<span>이 앱이 서버가 됩니다. 폰과 다른 PC는 Tailscale이나 같은 와이파이로 이 PC에 보냅니다.</span></button>
-    <button type="button" id="chooseConnect" class="secondary">다른 곳의 서랍에 연결<span>이미 돌고 있는 서버의 주소와 토큰을 넣습니다.</span></button>
+    <h1>서버를 어디에 둘까요</h1>
+    <p>기록과 메일·일정 노트, 색인을 모두 서버 한 곳에 저장합니다. 나중에 바꿀 수 있지만 데이터는 옮겨지지 않습니다.</p>
+    <button type="button" id="chooseHost">이 PC를 서버로 사용<span>폰과 다른 PC는 Tailscale이나 같은 와이파이로 이 PC에 기록을 보냅니다.</span></button>
+    <button type="button" id="chooseConnect" class="secondary">다른 서버에 연결<span>이미 실행 중인 서버의 주소와 토큰을 입력합니다.</span></button>
     <p id="chooseError" class="error"></p>
   </div>
 </div>
 
 <div id="setup" hidden>
   <form id="setupForm">
-    <h1>비서</h1>
-    <p>서버 주소와 수신 토큰을 한 번 넣으면 이 앱에 기억해 둡니다.</p>
-    <input id="urlInput" type="text" autocomplete="off" placeholder="https://<기기>.<tailnet>.ts.net:48765" required>
-    <input id="tokenInput" type="password" autocomplete="off" placeholder="토큰" required>
-    <button type="submit">연결</button>
+    <h1>서버 연결</h1>
+    <p>서버 주소와 수신 토큰을 입력하면 이 앱에 저장합니다.</p>
+    <input id="urlInput" type="text" autocomplete="off" aria-label="서버 주소" placeholder="https://<기기>.<tailnet>.ts.net:48765" required>
+    <input id="tokenInput" type="password" autocomplete="off" aria-label="토큰" placeholder="토큰" required>
+    <button type="submit" class="btn">연결</button>
     <p id="setupError" class="error"></p>
   </form>
 </div>
 
-<div id="app" hidden>
-  <header>
-    <div class="title"><span id="dayLabel"></span></div>
-    <nav>
-      <button class="icon" id="btnTodos" title="할 일" aria-label="할 일"><span class="badge" id="todoBadge" hidden></span><svg viewBox="0 0 24 24"><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/></svg></button>
-      <button class="icon" id="btnDrawer" title="서랍" aria-label="서랍"><span class="badge dot" id="updateDot" hidden></span><svg viewBox="0 0 24 24"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg></button>
-    </nav>
-  </header>
-
-  <main>
-    <section id="chat" class="pane">
-      <div id="thread" aria-live="polite"></div>
-      <form id="composer">
-        <div id="wrongChip" hidden><span id="wrongText"></span><button type="button" class="icon small" id="wrongClear" aria-label="취소"><svg viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
-        <div class="pill">
-          <textarea id="input" rows="1" placeholder="오늘 하루에 대해 말해 주세요"></textarea>
-          <button class="mic" id="mic" type="button" aria-label="말하기" title="말하기"><svg viewBox="0 0 24 24"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></svg></button>
-          <button class="send" id="send" type="submit" aria-label="보내기"><svg viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg></button>
+<div id="app" class="shell" hidden>
+  <nav id="side" class="side" data-page="index"></nav>
+  <main id="views" data-view="records">
+    <section id="records" class="view" aria-label="기록">
+      <header class="bar">
+        <h1 id="dayTitle"></h1>
+        <button type="button" class="icon" id="dayPrev" aria-label="이전 날" title="이전 날"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
+        <button type="button" class="icon" id="dayNext" aria-label="다음 날" title="다음 날"><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
+        <button type="button" class="btn secondary" id="dayToday" hidden>오늘</button>
+      </header>
+      <div class="feed" id="feed">
+        <section class="box" id="sumCard"></section>
+        <div class="chips" id="chips" role="group" aria-label="기록 종류"></div>
+        <div id="blocks"></div>
+      </div>
+      <form class="composer" id="quickAsk">
+        <div class="field">
+          <input id="quickText" aria-label="질문" placeholder="기록에 대해 질문" maxlength="500" autocomplete="off">
+          <button class="icon send" type="submit" aria-label="질문 보내기"><svg viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg></button>
         </div>
       </form>
     </section>
 
-    <aside id="todos" class="pane">
+    <section id="chat" class="view" aria-label="질문">
+      <header class="bar"><h1>질문</h1><span class="muted" id="dayLabel"></span></header>
+      <div id="thread" aria-live="polite"></div>
+      <form id="composer" class="composer">
+        <div id="wrongChip" hidden><span id="wrongText"></span><button type="button" class="icon" id="wrongClear" aria-label="취소"><svg viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+        <div class="field">
+          <textarea id="input" rows="1" aria-label="질문" placeholder="오늘 일이나 기록에 대해 질문"></textarea>
+          <button class="icon mic" id="mic" type="button" aria-label="말하기" title="말하기"><svg viewBox="0 0 24 24"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></svg></button>
+          <button class="icon send" id="send" type="submit" aria-label="보내기"><svg viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg></button>
+        </div>
+      </form>
+    </section>
+
+    <aside id="todos" class="view" aria-label="할 일">
       <h2>할 일</h2>
-      <div id="proposedBox" hidden><h3>기록에서 찾은 할 일</h3><p class="muted">맞으면 받아 주세요. 아닌 건 지우면 다시 올리지 않아요.</p><ul id="todoProposed"></ul></div>
+      <div id="proposedBox" hidden><h3>확인할 제안</h3><ul id="todoProposed"></ul></div>
       <ul id="todoOpen"></ul>
-      <form id="todoAdd"><input id="todoText" placeholder="할 일 추가" maxlength="200"><button type="submit" class="icon" aria-label="추가"><svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button></form>
-      <details id="doneBox"><summary>최근 끝낸 것</summary><ul id="todoDone"></ul></details>
-      <p id="extracting" class="muted" hidden>기록에서 할 일을 찾고 있어요…</p>
+      <p id="todoNone" class="muted" hidden>할 일이 없습니다.</p>
+      <form id="todoAdd"><div class="field"><input id="todoText" aria-label="할 일 추가" placeholder="할 일 추가" maxlength="200" autocomplete="off"><button type="submit" class="icon" aria-label="추가"><svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button></div></form>
+      <details id="doneBox"><summary>완료</summary><ul id="todoDone"></ul></details>
+      <p id="extracting" class="muted" hidden>기록에서 할 일을 찾는 중…</p>
     </aside>
   </main>
-
-  <section id="drawer" class="overlay" hidden>
-    <div class="sheet">
-      <div class="sheetHead"><h2>서랍</h2><button class="icon" id="drawerClose" aria-label="닫기"><svg viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
-      <div id="updateBox" class="update" hidden><span id="updateText"></span><button type="button" id="updateInstall">설치</button></div>
-      <h3>일기에 쓸 메신저</h3>
-      <p class="muted">체크한 상대의 알림만 하루 정리에 쓰입니다. 기본은 전부 제외입니다.</p>
-      <div id="senders"></div>
-      <div class="row"><button id="saveSenders">저장</button><span id="senderMsg" class="muted"></span></div>
-      <h3>관계 보기</h3>
-      <p class="muted">사서가 기록에서 뽑은 사람·조직·건의 관계를 보고 고칩니다.</p>
-      <button id="toGraph" class="ghost">관계 보기</button>
-      <h3>일정</h3>
-      <p class="muted">서랍에 들어온 일정에 비서가 아는 것(답하지 않은 요청, 지난 기록)을 얹어 봅니다.</p>
-      <button id="toSchedule" class="ghost">일정 보기</button>
-      <h3>설정</h3>
-      <button id="toSettings" class="ghost">서버·감시 폴더 설정</button>
-    </div>
-  </section>
 </div>
+<script src="nav.js"></script>
+<script src="timeline.js"></script>
 <script src="assistant.js"></script>
 </body>
 </html>

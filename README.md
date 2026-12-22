@@ -20,10 +20,10 @@ Your phone is a sensor that's always with you. LoreLog collects what happens on 
 
 ## Getting started
 
-From installing to the first conversation, in this order. The desktop app walks you through steps 2–6 itself on the first start (**처음 설정**; skip any step and reopen it later from Settings → "처음 설정 안내 다시 열기").
+From installing to the first conversation, in this order. The desktop app walks you through steps 2–6 itself on the first start (**처음 설정**; skip any step and reopen it later from Settings → 서버 연결 → "처음 설정 안내 다시 열기").
 
 1. **Install.** Get the desktop app for your OS and the Android APK from [Releases](https://github.com/jwgung/LoreLog/releases/latest): files and first-start warnings are under [Desktop app](#desktop-app-windows--macos--linux) and [Install & Setup](#install--setup).
-2. **The drawer.** On the first start choose **이 PC에 두기** (keep it on this PC). The app then runs the drawer: records, mail and calendar notes, and the search index all stay on this PC.
+2. **The drawer.** On the first start choose **이 PC를 서버로 사용** (use this PC as the server). The app then runs the drawer: records, mail and calendar notes, and the search index all stay on this PC.
 3. **The model.** The assistant and the librarian ask a model you choose, at an OpenAI-compatible address. There is no built-in one, and your records go to that address, so use your own PC or a server you trust. Examples:
    - [Ollama](https://ollama.com): `http://127.0.0.1:11434/v1`, model `qwen3:8b` (first `ollama pull qwen3:8b`). Give Ollama `OLLAMA_CONTEXT_LENGTH=8192` so long mails fit, and `OLLAMA_HOST=0.0.0.0` if the drawer calls it from another machine; restart Ollama after setting them.
    - [LM Studio](https://lmstudio.ai): start the server under Developer, `http://127.0.0.1:1234/v1`, with the model name as LM Studio shows it.
@@ -31,7 +31,7 @@ From installing to the first conversation, in this order. The desktop app walks 
    Press **연결 확인** (check): the app sends the model a tiny request and tells you what to fix if it does not answer.
    > **A small model on a CPU** (8B or so) is fine for chatting and search, but the relation graph is too slow with it: about 4 minutes per mail, and few relations survive. For the graph, use a PC with a GPU or a model on a server.
 4. **Mail and calendar.** Your IMAP account (read only; services with two-step login need an app password) and CalDAV calendars, with the same forms as in Settings.
-5. **The phone.** Either install [Tailscale](https://tailscale.com/download) on the PC and the phone and sign in with the same account (it reaches from anywhere and is encrypted), or turn on **같은 와이파이에서도 받기** (receive in the same Wi-Fi too; off by default) and keep the phone in the same Wi-Fi as the PC. The guide's phone step lists the addresses: the Tailscale one first, and, while that setting is on, the PC's address in the same Wi-Fi (**같은 와이파이**, e.g. `http://192.168.0.20:8765`). **Same Wi-Fi caveat**: it reaches only inside that Wi-Fi, and records and the token go over the Wi-Fi without encryption, so use it only on a Wi-Fi you trust, such as at home or in your office. Pick an address and click **연결 코드 보기** (show the connection code): one line `lorelog://connect?…` with a copy button and a QR code. On the phone, open drawer → 수집·연동 설정 → **서랍 연결**, paste it into **연결 코드 붙여 넣기**, and tap **코드로 채우고 저장**. The phone asks for this on its first start too. **The code contains the drawer's token**: whoever has it can read and write your drawer, so put it only on your own phone. If a device with it is lost or the code reached someone else, click **토큰 바꾸기** (replace the token) in the settings: the old token stops working at once, and every phone and other PC reconnects with the new connection code (on a home server: `life token new`, see server/README.md). The phone accepts it only for an https, tailnet or same-Wi-Fi (private `192.168.x`, `10.x`, `172.16–31.x`) address, like an address typed by hand.
+5. **The phone.** Either install [Tailscale](https://tailscale.com/download) on the PC and the phone and sign in with the same account (it reaches from anywhere and is encrypted), or turn on **같은 와이파이에서도 받기** (receive in the same Wi-Fi too; off by default) and keep the phone in the same Wi-Fi as the PC. The guide's phone step lists the addresses: the Tailscale one first, and, while that setting is on, the PC's address in the same Wi-Fi (**같은 와이파이**, e.g. `http://192.168.0.20:8765`). **Same Wi-Fi caveat**: it reaches only inside that Wi-Fi, and records and the token go over the Wi-Fi without encryption, so use it only on a Wi-Fi you trust, such as at home or in your office. Pick an address and click **연결 코드 보기** (show the connection code): one line `lorelog://connect?…` with a copy button and a QR code. On the phone, open 설정 (settings) → **서버 연결** (server connection), paste it into **연결 코드 붙여 넣기**, and tap **코드로 채우고 저장**. The phone asks for this on its first start too. **The code contains the drawer's token**: whoever has it can read and write your drawer, so put it only on your own phone. If a device with it is lost or the code reached someone else, click **토큰 바꾸기** (replace the token) in the settings: the old token stops working at once, and every phone and other PC reconnects with the new connection code (on a home server: `life token new`, see server/README.md). The phone accepts it only for an https, tailnet or same-Wi-Fi (private `192.168.x`, `10.x`, `172.16–31.x`) address, like an address typed by hand.
 6. **First sync.** The last step shows the sync: records indexed, and how many mails the graph has read and how many wait. It continues every hour; you can start chatting before it is done.
 
 ## Principles
@@ -64,7 +64,7 @@ The core of LoreLog, and the trickiest part. Google's live recognizer keeps grab
 - **VAD capture** — `AudioRecord` reads raw PCM and **Silero VAD** (a small neural network, ONNX) keeps only the segments where a human is speaking and ignores keyboards, dishes and air-con. Batches shorter than 3 s of speech are dropped. Inference is ~1 ms per 32 ms frame, so the idle load is near zero. It never grabs audio focus, so your media keeps playing.
 - **The drawer transcribes** — the phone packs speech into WAV and sends it to the drawer's `/transcribe`, which forwards it to the speech model you chose (`LIFE_ASR_URL` / `LIFE_ASR_MODEL`, or the settings screen on the desktop). There is no transcription engine and no API key on the phone. Nearby utterances are batched into ~4-minute chunks (a batch also closes after a 3-minute lull): fewer requests, and better accuracy than tiny clips.
 - **Drawer unreachable: keep, then send** — when there is no drawer address or the drawer can't be reached, speech segments are kept as voice files in an app folder and sent once it's reachable, **automatically (a periodic worker) or manually ("밀린 음성 전사")**. Recording and keeping continue regardless.
-- **Dictation** — "말하기" on the chat screen also uses the drawer's `/transcribe`. The recording is deleted right after it's transcribed.
+- **Dictation** — "말하기" on the questions screen also uses the drawer's `/transcribe`. The recording is deleted right after it's transcribed.
 - **Bluetooth earbud mic (optional)** — route recording input to a BT headset mic.
 - **Import call recordings** — the OS blocks live call audio. Instead, point LoreLog at the folder where your dialer saves call recordings (via SAF) and it sends those files to the drawer for transcription (devices with a built-in recorder, e.g. Samsung). If the drawer can't be reached, they are retried on the next check.
 
@@ -77,7 +77,7 @@ The core of LoreLog, and the trickiest part. Google's live recognizer keeps grab
 
 - **JSON** — the whole log via the share sheet.
 - **Folder (incremental NDJSON)** — only new records appended to an app-private external folder. `Android/data/com.lorelog/files/exports/`. Reachable from a PC over USB/adb.
-- **Send to the drawer (HTTP)** — POST new records to your drawer address every 15 minutes (`Authorization: Bearer <token>`, NDJSON). Turn on **"와이파이에 연결됐을 때만 보내기"** (send only on Wi-Fi) under settings → 서랍 연결 and the automatic sends of records and voice (recordings, call recordings) run only on an unmetered network (Wi-Fi); they wait on the phone until then. The phone's calendar is sent with the records and follows the same switch. It is off by default. "지금 전송" (send now), "밀린 음성 전사" (send pending voice) and dictation always send right away.
+- **Send to the drawer (HTTP)** — POST new records to your drawer address every 15 minutes (`Authorization: Bearer <token>`, NDJSON). Turn on **"와이파이에 연결됐을 때만 보내기"** (send only on Wi-Fi) under settings → 서버 연결 and the automatic sends of records and voice (recordings, call recordings) run only on an unmetered network (Wi-Fi); they wait on the phone until then. The phone's calendar is sent with the records and follows the same switch. It is off by default. "지금 전송" (send now), "밀린 음성 전사" (send pending voice) and dictation always send right away.
 - Every line carries a `type` (voice/app/screen/location/notification/comm/calendar/calendar_event/conversation).
 - **Delete all** — wipes every record after confirmation (irreversible).
 
@@ -94,7 +94,7 @@ The core of LoreLog, and the trickiest part. Google's live recognizer keeps grab
 1. Download the APK (`LoreLog-<version>.apk`) from [Releases](https://github.com/jwgung/LoreLog/releases/latest) and install it.
 2. **Play Protect warning**: with this many permissions, sideloading triggers a warning. It can't be removed in code; to use the app, turn off Play Protect scanning in the Play Store (or "install without scanning"), and on Samsung turn off Auto Blocker.
 3. In the app, tap **Start** and grant the prompted permissions (it starts with just the mic granted).
-4. In the drawer → 수집·연동 설정 → **서랍 연결** (drawer connection), paste the desktop app's connection code into **연결 코드 붙여 넣기** (see [Getting started](#getting-started)), or enter your drawer address (e.g. `https://<vault>/ingest/lorelog`) and token, then save. A token is sent only over https or to a tailnet (`*.ts.net`, `100.x`), same-Wi-Fi (private `192.168.x`, `10.x`, `172.16–31.x`, not encrypted) or local address. Transcription, dictation and the diary all use the same address and token. Without an address, collection keeps going; records and audio wait on the phone and are sent once it's connected.
+4. In 설정 (settings) → **서버 연결** (server connection), paste the desktop app's connection code into **연결 코드 붙여 넣기** (see [Getting started](#getting-started)), or enter your drawer address (e.g. `https://<vault>/ingest/lorelog`) and token, then save. A token is sent only over https or to a tailnet (`*.ts.net`, `100.x`), same-Wi-Fi (private `192.168.x`, `10.x`, `172.16–31.x`, not encrypted) or local address. Transcription, dictation and the diary all use the same address and token. Without an address, collection keeps going; records and audio wait on the phone and are sent once it's connected.
 
 **Special permissions** (you enable these yourself): usage access, accessibility (on-screen content), notification access, background location.
 
@@ -102,7 +102,7 @@ The core of LoreLog, and the trickiest part. Google's live recognizer keeps grab
 
 ### Desktop app (Windows · macOS · Linux)
 
-The desktop app **holds the drawer**: on first start choose "keep it on this PC" and the app runs the server itself (records, mail/calendar notes, the index); the phone and other PCs send to it over Tailscale. It also runs the assistant screen and the PC collector in the tray. Details: [desktop/README.md](desktop/README.md).
+The desktop app **holds the drawer**: on first start choose "use this PC as the server" and the app runs the server itself (records, mail/calendar notes, the index); the phone and other PCs send to it over Tailscale. It also runs the assistant screen and the PC collector in the tray. Details: [desktop/README.md](desktop/README.md).
 
 Download from the same [Releases](https://github.com/jwgung/LoreLog/releases/latest) page as the Android APK (every release carries both; the phone app keeps updating from the APK as before):
 
@@ -119,7 +119,7 @@ Download from the same [Releases](https://github.com/jwgung/LoreLog/releases/lat
 - **macOS** "LoreLog can't be opened" / "Apple could not verify…": try to open it once, then go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to LoreLog, and confirm. (macOS 15 no longer offers right-click → Open.)
 - **Linux**: no warning; the AppImage just needs the execute bit (`chmod +x`).
 
-**Updates**: the app checks for a new version when it starts. If there is one, the drawer shows "새 버전 X가 있어요 [설치]"; it installs only when you click, then restarts. Updates are signed and checked by the app. On Linux this works for the AppImage; with the deb, install the new deb.
+**Updates**: the app checks for a new version when it starts. If there is one, the menu marks 설정 (settings) and the settings page shows "새 버전 X이 있습니다 [설치]"; it installs only when you click, then restarts. Updates are signed and checked by the app. On Linux this works for the AppImage; with the deb, install the new deb.
 
 ## Build
 
@@ -135,17 +135,18 @@ Download from the same [Releases](https://github.com/jwgung/LoreLog/releases/lat
 ## Structure
 
 ```
-MainActivity (Compose)   start/stop · timeline · permission guidance · settings · review queue · export/delete
+MainActivity (Compose)   bottom tabs: TimelineScreen (records, the first screen) · ScheduleScreen · TodosScreen · ChatScreen (questions) · SettingsScreen
+CollectStatus · Theme     collection status and permissions per source · design tokens (same values as the desktop's app.css)
 LoggerService (FGS)      persistent notification + collectors (starts foreground with only granted types)
 collect/
   RecordingVoiceCollector  AudioRecord + Silero VAD -> WAV -> drawer transcription
   PendingVoice             keeps voice while the drawer is unreachable + pending transcription
-  Dictation                chat-screen dictation (drawer /transcribe)
+  Dictation                questions-screen dictation (drawer /transcribe)
   AppUsage / Location / Comms / Calendar Collector
   CallRecordingImporter    transcribe a call-recording folder (SAF)
   SensitiveApps · CollectorPrefs · AudioPrefs
 service/  ScreenContentService (accessibility) · NotificationService (notification listener)
-data/     LogStore (SQLCipher) · LogRepository (StateFlow) · DbKey · event models
+data/     LogStore (SQLCipher) · LogRepository (StateFlow) · DayTimeline (a day as blocks) · DbKey · event models
 net/      ServerTranscriber · EndpointConfig · HttpSink · DiaryClient · UpdateChecker
 work/     Push (+PushPrefs) · Export · Prune · Conversation · PendingVoice · CallRecording · DiaryReminder Worker
 OverlayBadge · NotifPrefs · NotifReviveReceiver · BootReceiver

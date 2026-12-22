@@ -12,11 +12,11 @@ import java.net.URL
  */
 object ConnectionCheck {
     sealed class Result(val message: String) {
-        data object Connected : Result("✓ 서랍에 연결됐어요. 기록은 지금부터 서랍으로 갑니다.")
-        data object BadToken : Result("⚠ 서랍에는 닿았지만 토큰이 맞지 않아요. 데스크톱에서 연결 코드를 다시 복사해 넣으세요.")
-        data class NotDrawer(val code: Int) : Result("⚠ 이 주소는 서랍이 아닌 것 같아요(응답 $code). 주소를 다시 확인하세요.")
+        data object Connected : Result("✓ 서버에 연결됐어요. 기록은 지금부터 서버로 갑니다.")
+        data object BadToken : Result("⚠ 서버에는 닿았지만 토큰이 맞지 않아요. 데스크톱에서 연결 코드를 다시 복사해 넣으세요.")
+        data class NotDrawer(val code: Int) : Result("⚠ 이 주소는 서버가 아닌 것 같아요(응답 $code). 주소를 다시 확인하세요.")
         data class Unreachable(val error: String) : Result(
-            "⚠ 서랍에 닿지 못했어요($error). PC가 켜져 있는지, 같은 와이파이나 Tailscale에 있는지 확인하세요.",
+            "⚠ 서버에 닿지 못했어요($error). PC가 켜져 있는지, 같은 와이파이나 Tailscale에 있는지 확인하세요.",
         )
     }
 

@@ -1,0 +1,4 @@
+<resources>
+    <!-- 다크 모드에서 앱이 뜨기 전 창 배경이 흰색으로 보이지 않게 한다 -->
+    <style name="Theme.LifeLog" parent="@android:style/Theme.Material.NoActionBar" />
+</resources>

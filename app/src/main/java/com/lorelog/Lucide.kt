@@ -9,7 +9,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 
 /**
- * Lucide 아이콘(https://lucide.dev, ISC 라이선스). 원본 SVG(lucide-static 0.468.0)를 그대로 옮긴 것이고 직접 그린 그림이 아니다.
+ * Lucide 아이콘(https://lucide.dev, ISC 라이선스). 원본 SVG(lucide-static 0.468.0)의 path 를 옮긴 것이고(rect 와 circle 은 같은 모양의 path 로) 직접 그린 그림이 아니다.
  * 선 두께는 앱의 가는 선 톤에 맞춰 1.75 로 쓴다. 색은 Icon(tint)로 정한다.
  */
 internal object Lucide {
@@ -100,4 +100,71 @@ internal object Lucide {
             "M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2Z",
             "M3 10h18")
     }
+
+    val Clock: ImageVector by lazy {
+        icon("Clock",
+            "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0",
+            "M12 6v6l4 2")
+    }
+
+    val Sliders: ImageVector by lazy {
+        icon("Sliders",
+            "M4 21v-7", "M4 10V3", "M12 21v-9", "M12 8V3", "M20 21v-5", "M20 12V3", "M2 14h4", "M10 8h4", "M18 16h4")
+    }
+
+    val Phone: ImageVector by lazy {
+        icon("Phone",
+            "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z")
+    }
+
+    val Apps: ImageVector by lazy {
+        icon("Apps",
+            "M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1Z",
+            "M15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1Z",
+            "M15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1Z",
+            "M4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1Z")
+    }
+
+    val Bell: ImageVector by lazy {
+        icon("Bell",
+            "M10.268 21a2 2 0 0 0 3.464 0",
+            "M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326")
+    }
+
+    val Pin: ImageVector by lazy {
+        icon("Pin",
+            "M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0",
+            "M9 10a3 3 0 1 0 6 0a3 3 0 1 0 -6 0")
+    }
+
+    val Screen: ImageVector by lazy {
+        icon("Screen",
+            "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-16a2 2 0 0 1 2 -2Z",
+            "M12 18h.01")
+    }
+
+    val People: ImageVector by lazy {
+        icon("People",
+            "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2",
+            "M5 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0",
+            "M22 21v-2a4 4 0 0 0-3-3.87",
+            "M16 3.13a4 4 0 0 1 0 7.75")
+    }
+
+    val Server: ImageVector by lazy {
+        icon("Server",
+            "M4 2h16a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-4a2 2 0 0 1 2 -2Z",
+            "M4 14h16a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-4a2 2 0 0 1 2 -2Z",
+            "M6 6h.01", "M6 18h.01")
+    }
+
+    val Warning: ImageVector by lazy {
+        icon("Warning",
+            "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3",
+            "M12 9v4", "M12 17h.01")
+    }
+
+    val Left: ImageVector by lazy { icon("Left", "m15 18-6-6 6-6") }
+
+    val Right: ImageVector by lazy { icon("Right", "m9 18 6-6-6-6") }
 }

@@ -50,7 +50,7 @@ object CallRecordingImporter {
             return@withContext 0
         }
         if (!ServerTranscriber.isReady(context)) {
-            LogRepository.setStatus("통화 녹음을 전사하려면 서랍 주소가 필요합니다")
+            LogRepository.setStatus("통화 녹음을 전사하려면 서버 주소가 필요합니다")
             return@withContext 0
         }
         val dir = DocumentFile.fromTreeUri(context, tree) ?: return@withContext 0

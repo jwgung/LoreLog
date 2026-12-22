@@ -11,12 +11,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -29,7 +26,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,17 +37,21 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lorelog.audio.VoiceAudio
+import com.lorelog.data.Conversation
 import com.lorelog.data.LogRepository
+import com.lorelog.data.VoiceSegment
 import com.lorelog.net.DiaryClient
 import com.lorelog.work.DiaryReminderWorker
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 /** 한 번에 묻는 대화 수 상한(화면을 다시 열면 초기화). */
 private const val ASK_PER_SESSION = 5
+
+/** 누구와 나눴는지 물을 대화(오래된 것부터). 말 조각이 2개 미만인 짧은 소리는 묻지 않는다. */
+internal fun askable(conversations: List<Conversation>, segments: List<VoiceSegment>): List<Conversation> = conversations
+    .filter { c -> c.status == "pending" && segments.count { it.timestampMs in c.startMs..c.endMs } >= 2 }
+    .sortedBy { it.startMs }
 
 /** 누구의 대화였는지 한 번에 한 건씩 묻는 카드. 메인 화면과 일기 화면이 같이 쓴다. */
 @Composable
@@ -60,10 +60,8 @@ internal fun ConversationReview(onPendingChanged: (Int) -> Unit = {}) {
     val conversations by LogRepository.conversations.collectAsStateWithLifecycle()
     val voiceSegments by LogRepository.voiceSegments.collectAsStateWithLifecycle()
     val tagInputs = remember { mutableStateMapOf<Long, String>() }
-    // 한 번에 한 건만 묻는다. 말 조각이 2개 미만인 짧은 소리는 묻지 않고, 한 번에 묻는 양도 제한한다.
-    val askable = conversations
-        .filter { c -> c.status == "pending" && voiceSegments.count { it.timestampMs in c.startMs..c.endMs } >= 2 }
-        .sortedBy { it.startMs }
+    // 한 번에 한 건만 묻고, 한 번에 묻는 양도 제한한다.
+    val askable = askable(conversations, voiceSegments)
     val knownNames = conversations
         .filter { it.status == "tagged" && it.source == "manual" }
         .flatMap { it.participants.split(",").map { n -> n.trim() } }
@@ -153,7 +151,7 @@ internal fun DiaryReminderSettings() {
     // 알림을 켜는 순간 권한이 없으면 묻는다(없으면 알림이 조용히 사라진다).
     fun ensurePermission() { if (!notifGranted()) askNotif.launch(Manifest.permission.POST_NOTIFICATIONS) }
     Text(
-        "하루 한 번, 정한 시각에 비서가 그날 정리를 미리 만들어 두고 오늘의 질문 하나로 먼저 말을 겁니다. 끄면 먼저 말을 걸지 않아요.",
+        "하루 한 번, 정한 시각에 비서가 하루 요약을 미리 만들어 두고 오늘의 질문 하나로 먼저 말을 겁니다. 끄면 먼저 말을 걸지 않아요.",
         style = MaterialTheme.typography.bodySmall,
     )
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -196,14 +194,14 @@ internal fun DiarySenderSettings() {
     var message by remember { mutableStateOf("") }
 
     Text(
-        "고른 상대의 알림만 일기 재료로 씁니다(기본은 모두 제외). 수집 원본은 그대로 남습니다.",
+        "고른 상대의 알림만 하루 요약에 씁니다(기본은 모두 제외). 수집 원본은 그대로 남습니다.",
         style = MaterialTheme.typography.bodySmall,
     )
     OutlinedButton(onClick = {
         scope.launch {
             message = "불러오는 중…"
             val list = DiaryClient.fetchSenders(context)
-            if (list == null) { message = "서랍에서 목록을 가져오지 못했습니다."; return@launch }
+            if (list == null) { message = "서버에서 목록을 가져오지 못했습니다."; return@launch }
             senders = list; message = ""
             checked.clear(); wholeApp.clear()
             list.forEach { if (it.allowed) checked["${it.label}: ${it.title}"] = true }
@@ -242,7 +240,7 @@ internal fun DiarySenderSettings() {
         scope.launch {
             val allow = wholeApp.filterValues { it }.keys.map { "$it: *" } +
                 checked.filterValues { it }.keys.filter { k -> wholeApp[k.substringBefore(": ")] != true }
-            message = if (DiaryClient.saveAllow(context, allow)) "저장했어요(${allow.size}개). 일기 화면의 '다시 정리'부터 반영됩니다." else "저장하지 못했습니다."
+            message = if (DiaryClient.saveAllow(context, allow)) "저장했어요(${allow.size}개). 다음 요약부터 반영됩니다." else "저장하지 못했습니다."
         }
     }) { Text("저장") }
 }
