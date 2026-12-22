@@ -71,3 +71,33 @@ fn an_empty_vault_gives_no_hints() {
     let paths = Paths::under(dir.path());
     assert!(gather(&paths, Local::now()).is_empty());
 }
+
+#[test]
+fn a_word_the_user_fixed_is_a_hint_after_the_calls() {
+    use life_server::assistant::corrections::{Correction, Ref, keep};
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::under(dir.path());
+    let at = Local::now();
+    let snap = at.timestamp_millis();
+    let book = serde_json::json!({"type": "contact", "snap": snap, "ts": snap, "name": "이대리", "phones": ["010-5555-6666"], "orgs": ["에이크미"]});
+    RawStore::new(&paths.data).store("contacts", &book.to_string(), "personal").unwrap();
+    let raw = paths.raw().join("lorelog");
+    std::fs::create_dir_all(&raw).unwrap();
+    let call = (at - chrono::Duration::hours(1)).timestamp_millis();
+    std::fs::write(
+        raw.join(format!("{}.ndjson", at.format("%Y-%m-%d"))),
+        format!("{{\"type\":\"comm\",\"ts\":{call},\"party_name\":\"박과장\"}}\n"),
+    )
+    .unwrap();
+    let day = at.format("%Y-%m-%d").to_string();
+    for (w, r, refers) in [
+        ("디팜스택과 통화했다", "디팜스테크와 통화했다", Ref::Summary(day.clone())),
+        ("그 요청", "답함", Ref::Summary(day.clone())),
+    ] {
+        keep(&paths, &Correction::new(w, r, refers).unwrap()).unwrap();
+    }
+
+    let hints = gather(&paths, at);
+    assert_eq!(&hints[..3], &["박과장", "디팜스테크", "에이크미"], "{hints:?}");
+    assert!(!hints.contains(&"답함".to_string()), "{hints:?}");
+}
