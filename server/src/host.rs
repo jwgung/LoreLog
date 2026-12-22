@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex};
 
 use crate::config::{Paths, read_env_file};
 use crate::http::{App, serve};
-use crate::llm::{Http, HttpEmbedder, HttpSpeech};
+use crate::llm::{Http, HttpEmbedder};
+use crate::speech::{Chain, Kind, Provider};
 
 /// What `life-ingest` reads from ingest.env.
 #[derive(Clone)]
@@ -91,6 +92,17 @@ fn parse_bind(v: &str) -> Result<Vec<IpAddr>, String> {
 /// Where the chat and speech models are: `LIFE_LLM_URL`, `LIFE_LLM_MODEL`, `LIFE_ASR_URL`, `LIFE_ASR_MODEL`, in
 /// ingest.env or the environment (the environment wins). An empty value is no setting. `LIFE_EMBED_MODEL` names the
 /// embedding model on the chat model's server (ADR 0007); with none, the librarian searches by words only.
+///
+/// More speech providers, tried in order before `LIFE_ASR_URL` (ADR 0008): `LIFE_ASR_<n>_URL` with `_MODEL`, `_KIND`
+/// (`transcriptions`, the default, or `chat`), `_KEY`, `_SEND_OUT` (`yes` lets audio go to an address outside this
+/// device and the user's networks), `_NAME` and `_TIMEOUT` (seconds, default 90). `LIFE_ASR_KEY` is the key of the
+/// `LIFE_ASR_URL` server, if it needs one. The keys and the extra providers are not shown on the settings screen.
+///
+/// Hints (names from the address book and the calendar, see [`crate::speech_hints`]): `LIFE_ASR_HINTS` lists words to
+/// put first (comma-separated). `_HINT_CHARS` is how many characters of hints a provider takes (0: none), and
+/// `_SEND_HINTS=yes` lets them go to a provider outside this device and the user's networks; it is separate from
+/// `_SEND_OUT` and off unless written. For `LIFE_ASR_URL` the same are `LIFE_ASR_HINT_CHARS` and
+/// `LIFE_ASR_SEND_HINTS`.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Models {
@@ -99,6 +111,63 @@ pub struct Models {
     pub asr_url: String,
     pub asr_model: String,
     pub embed_model: String,
+    /// the key of the `LIFE_ASR_URL` server; never sent to the settings screen
+    #[serde(skip)]
+    pub asr_key: String,
+    /// the numbered speech providers, in order; never sent to the settings screen (they hold keys)
+    #[serde(skip)]
+    pub asr_more: Vec<Provider>,
+    /// `LIFE_ASR_HINTS`: words to put before any other hint
+    #[serde(skip)]
+    pub asr_words: Vec<String>,
+    /// `LIFE_ASR_SEND_HINTS` and `LIFE_ASR_HINT_CHARS` of the `LIFE_ASR_URL` server
+    #[serde(skip)]
+    pub asr_send_hints: bool,
+    #[serde(skip)]
+    pub asr_hint_chars: Option<usize>,
+}
+
+/// Is a setting turned on (`yes`, `true`, `1` or `on`)?
+fn on(v: &str) -> bool {
+    matches!(v.trim().to_ascii_lowercase().as_str(), "yes" | "true" | "1" | "on")
+}
+
+/// How long one numbered speech provider may take when `_TIMEOUT` says nothing.
+const ASR_TIMEOUT_S: u64 = 90;
+
+/// The numbered speech providers (`LIFE_ASR_<n>_URL` ...) in order of `n`. One with no address, or with a `_KIND` that
+/// is not known, is left out (and said in the log).
+fn numbered_speech(names: impl Iterator<Item = String>, get: impl Fn(&str) -> String) -> Vec<Provider> {
+    let mut ns: Vec<u32> =
+        names.filter_map(|k| k.strip_prefix("LIFE_ASR_")?.strip_suffix("_URL")?.parse::<u32>().ok()).collect();
+    ns.sort_unstable();
+    ns.dedup();
+    let mut out = Vec::new();
+    for n in ns {
+        let key = |f: &str| get(&format!("LIFE_ASR_{n}_{f}"));
+        let url = key("URL");
+        if url.is_empty() {
+            continue;
+        }
+        let Some(kind) = Kind::parse(&key("KIND")) else {
+            log::warn!("LIFE_ASR_{n}_KIND is not transcriptions or chat: speech provider {n} left out");
+            continue;
+        };
+        let name = Some(key("NAME")).filter(|s| !s.is_empty()).unwrap_or_else(|| format!("ASR {n}"));
+        let timeout = key("TIMEOUT").parse::<u64>().ok().filter(|s| *s > 0).unwrap_or(ASR_TIMEOUT_S);
+        out.push(Provider {
+            name,
+            kind,
+            url,
+            model: key("MODEL"),
+            key: Some(key("KEY")).filter(|k| !k.is_empty()),
+            send_out: on(&key("SEND_OUT")),
+            timeout: std::time::Duration::from_secs(timeout),
+            send_hints: on(&key("SEND_HINTS")),
+            hint_chars: key("HINT_CHARS").parse().unwrap_or(crate::speech::default_hint_chars(kind)),
+        });
+    }
+    out
 }
 
 impl Models {
@@ -116,7 +185,40 @@ impl Models {
             asr_url: get("LIFE_ASR_URL"),
             asr_model: get("LIFE_ASR_MODEL"),
             embed_model: get("LIFE_EMBED_MODEL"),
+            asr_key: get("LIFE_ASR_KEY"),
+            asr_more: numbered_speech(file.keys().chain(env.keys()).cloned(), get),
+            asr_words: get("LIFE_ASR_HINTS").split(',').filter_map(crate::speech_hints::clean).fold(
+                Vec::new(),
+                |mut v, w| {
+                    if !v.contains(&w) {
+                        v.push(w);
+                    }
+                    v
+                },
+            ),
+            asr_send_hints: on(&get("LIFE_ASR_SEND_HINTS")),
+            asr_hint_chars: get("LIFE_ASR_HINT_CHARS").parse().ok(),
         }
+    }
+
+    /// The speech providers in order: the numbered ones, then `LIFE_ASR_URL`. That one is the address the user has
+    /// always set, so it is asked wherever it is, as before; it may take as long as the whole chain allows.
+    pub fn speech(&self) -> Chain {
+        let mut providers = self.asr_more.clone();
+        if !self.asr_url.is_empty() {
+            providers.push(Provider {
+                name: "LIFE_ASR".into(),
+                kind: Kind::Transcriptions,
+                url: self.asr_url.clone(),
+                model: self.asr_model.clone(),
+                key: Some(self.asr_key.clone()).filter(|k| !k.is_empty()),
+                send_out: true,
+                timeout: crate::speech::BUDGET,
+                send_hints: self.asr_send_hints,
+                hint_chars: self.asr_hint_chars.unwrap_or(crate::speech::default_hint_chars(Kind::Transcriptions)),
+            });
+        }
+        Chain { providers, words: self.asr_words.clone() }
     }
 
     /// The embedding model on the chat model's server, or None when either is not set (embedding is off).
@@ -133,14 +235,7 @@ impl Models {
     }
 
     pub fn app(&self, paths: Paths, s: &IngestSettings) -> App {
-        App::with(
-            paths,
-            &s.token,
-            &s.cls,
-            s.max_bytes,
-            Arc::new(self.chat()),
-            Arc::new(HttpSpeech { url: self.asr_url.clone(), model: self.asr_model.clone() }),
-        )
+        App::with(paths, &s.token, &s.cls, s.max_bytes, Arc::new(self.chat()), Arc::new(self.speech()))
     }
 }
 
@@ -325,8 +420,7 @@ impl crate::llm::Model for LiveModels {
 }
 
 impl crate::llm::Speech for LiveModels {
-    fn transcribe(&self, audio: &[u8]) -> anyhow::Result<String> {
-        let m = self.get();
-        HttpSpeech { url: m.asr_url, model: m.asr_model }.transcribe(audio)
+    fn transcribe(&self, clip: &crate::speech::Clip) -> anyhow::Result<crate::speech::Transcript> {
+        self.get().speech().transcribe(clip)
     }
 }

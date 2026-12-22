@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use life_server::config::Paths;
 use life_server::http::{App, serve};
-use life_server::llm::{Ask, Model, Speech};
+use life_server::llm::{Ask, Clip, Model, Speech, Transcript};
 use serde_json::Value;
 
 type Answer = Box<dyn Fn(&[Value]) -> anyhow::Result<String> + Send + Sync>;
@@ -50,8 +50,21 @@ impl Model for FakeModel {
 pub struct FakeSpeech;
 
 impl Speech for FakeSpeech {
-    fn transcribe(&self, audio: &[u8]) -> anyhow::Result<String> {
-        if audio == b"broken" { anyhow::bail!("down") } else { Ok(format!("{}바이트 들음", audio.len())) }
+    fn transcribe(&self, clip: &Clip) -> anyhow::Result<Transcript> {
+        if clip.audio == b"broken" {
+            anyhow::bail!("down")
+        }
+        if clip.audio == b"nobody" {
+            return Err(life_server::speech::AllFailed(vec!["밖: 외부 전송 꺼짐".into(), "집: HTTP 503".into()]).into());
+        }
+        Ok(Transcript {
+            text: format!("{}바이트 들음", clip.audio.len()),
+            provider: "fake".into(),
+            model: "m".into(),
+            segments: vec![],
+            skipped: vec![],
+            hints_sent: clip.hints.len(),
+        })
     }
 }
 
