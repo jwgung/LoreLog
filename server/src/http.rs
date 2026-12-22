@@ -429,18 +429,22 @@ fn diary_post(app: &App, req: &Request, caps: &regex::Captures) -> Result<Reply,
     Ok(Reply::ok(json!({"saved": true})))
 }
 
-/// Write down a recording. The answer says which provider and model wrote it (`by`); a line in `raw/asr/` keeps the
-/// same, with the providers that failed before it and how long it took, never the audio or the text (ADR 0008).
+/// Write down a recording. The names it may hold go along as hints (`X-Recorded-At`, the phone's recording time in
+/// milliseconds, picks the events and calls near it). The answer says which provider and model wrote it (`by`); a
+/// line in `raw/asr/` keeps the same, with how many hints went, the providers that failed before it and how long it
+/// took, never the audio, the text or the hints themselves (ADR 0008).
 fn transcribe(app: &App, req: &Request, _: &regex::Captures) -> Result<Reply, Reply> {
     let audio = req.blob(app.max_bytes)?;
     let started = std::time::Instant::now();
-    let result = app.speech.transcribe(&crate::speech::Clip::wav(audio));
+    let at = crate::speech_hints::recorded_at(&req.header("x-recorded-at"));
+    let hints = crate::speech_hints::gather(&app.paths, at);
+    let result = app.speech.transcribe(&crate::speech::Clip { hints: &hints, ..crate::speech::Clip::wav(audio) });
     let ms = started.elapsed().as_millis() as u64;
     let (reply, note) = match result {
         Ok(t) => (
             Reply::ok(json!({"text": t.text, "by": {"provider": t.provider, "model": t.model}})),
             json!({"ok": true, "provider": t.provider, "model": t.model, "chars": t.text.chars().count(),
-                   "skipped": t.skipped}),
+                   "hints_sent": t.hints_sent, "skipped": t.skipped}),
         ),
         Err(e) => {
             let tried = e.downcast_ref::<crate::speech::AllFailed>().map(|a| a.0.clone());

@@ -65,6 +65,10 @@ Settings: <config>/ingest.env  (KEY=VALUE, mode 600; <config> is LIFE_CONF_DIR, 
                               _KIND (transcriptions: the /audio/transcriptions address; chat: a chat model's base
                               address that takes audio), _KEY, _NAME, _TIMEOUT (seconds, 90) and _SEND_OUT=yes to
                               let audio go to an address outside this device and your networks (ADR 0008)
+  LIFE_ASR_HINTS              words to hand the speech providers first (comma-separated); names from the calendar and
+                              the address book follow. _HINT_CHARS per provider (200 transcriptions, 600 chat; 0 none),
+                              _SEND_HINTS=yes to let them go outside (off by default, separate from _SEND_OUT);
+                              LIFE_ASR_HINT_CHARS / LIFE_ASR_SEND_HINTS for LIFE_ASR_URL
 
 Usage: life-ingest [-h]"#;
 

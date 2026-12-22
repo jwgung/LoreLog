@@ -63,6 +63,7 @@ impl Speech for FakeSpeech {
             model: "m".into(),
             segments: vec![],
             skipped: vec![],
+            hints_sent: clip.hints.len(),
         })
     }
 }

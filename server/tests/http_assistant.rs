@@ -224,6 +224,7 @@ fn who_wrote_it_down_is_noted_without_the_audio_or_the_text() {
     let lines: Vec<serde_json::Value> = text.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     assert_eq!(lines.len(), 2, "{text}");
     let ok = lines.iter().find(|l| l["ok"] == true).unwrap();
+    assert_eq!(ok["hints_sent"], 0, "an empty vault has no names");
     assert_eq!(
         (ok["provider"].as_str(), ok["model"].as_str(), ok["chars"].as_u64()),
         (Some("fake"), Some("m"), Some(7))

@@ -17,5 +17,6 @@ pub mod logging;
 pub mod note;
 pub mod onboard;
 pub mod speech;
+pub mod speech_hints;
 pub mod store;
 pub mod vault;
