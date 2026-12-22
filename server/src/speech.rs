@@ -56,6 +56,8 @@ pub struct Transcript {
     pub segments: Vec<Segment>,
     /// the providers tried before this one, each as `name: why` (the why is a kind, never an address or a key)
     pub skipped: Vec<String>,
+    /// how many hints went to the provider that wrote it down
+    pub hints_sent: usize,
 }
 
 pub trait Speech: Send + Sync {
@@ -94,6 +96,35 @@ pub struct Provider {
     pub send_out: bool,
     /// the longest one request may take
     pub timeout: Duration,
+    /// the user turned on sending hints (names from the address book and the calendar) to this provider even though
+    /// it is outside; a provider on this device or the user's networks gets them anyway
+    pub send_hints: bool,
+    /// how many characters of hints this provider takes (joined with ", "); 0 sends none
+    pub hint_chars: usize,
+}
+
+/// How many characters of hints a provider takes when its settings say nothing. A Whisper-style prompt holds about
+/// 224 tokens and Korean names take a few each, so a transcription model gets less than a chat model.
+pub fn default_hint_chars(kind: Kind) -> usize {
+    match kind {
+        Kind::Transcriptions => 200,
+        Kind::Chat => 600,
+    }
+}
+
+/// The hints from the top that fit in `chars` characters joined with ", ".
+pub fn fit(hints: &[String], chars: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut used = 0;
+    for h in hints {
+        let add = h.chars().count() + if out.is_empty() { 0 } else { 2 };
+        if used + add > chars {
+            break;
+        }
+        used += add;
+        out.push(h.clone());
+    }
+    out
 }
 
 impl std::fmt::Debug for Provider {
@@ -106,6 +137,8 @@ impl std::fmt::Debug for Provider {
             .field("key", &self.key.as_ref().map(|_| "<hidden>"))
             .field("send_out", &self.send_out)
             .field("timeout", &self.timeout)
+            .field("send_hints", &self.send_hints)
+            .field("hint_chars", &self.hint_chars)
             .finish()
     }
 }
@@ -151,6 +184,14 @@ impl Provider {
         self.send_out || is_local(&self.url)
     }
 
+    /// The hints this provider gets: none when it is outside and hints were not turned on for it, else those that fit.
+    pub fn hints_for(&self, hints: &[String]) -> Vec<String> {
+        if !(self.send_hints || is_local(&self.url)) {
+            return Vec::new();
+        }
+        fit(hints, self.hint_chars)
+    }
+
     /// The request to a chat model (also used by the tests to check its shape).
     pub fn chat_body(&self, clip: &Clip) -> Value {
         let audio = base64::engine::general_purpose::STANDARD.encode(clip.audio);
@@ -192,11 +233,20 @@ impl Provider {
         if self.url.is_empty() {
             anyhow::bail!("음성 모델 주소가 설정되지 않았습니다");
         }
+        let hints = self.hints_for(clip.hints);
+        let clip = Clip { hints: &hints, ..*clip };
         let (text, segments) = match self.kind {
-            Kind::Transcriptions => self.call_transcriptions(clip, timeout)?,
-            Kind::Chat => (self.call_chat(clip, timeout)?, Vec::new()),
+            Kind::Transcriptions => self.call_transcriptions(&clip, timeout)?,
+            Kind::Chat => (self.call_chat(&clip, timeout)?, Vec::new()),
         };
-        Ok(Transcript { text, provider: self.name.clone(), model: self.model.clone(), segments, skipped: Vec::new() })
+        Ok(Transcript {
+            text,
+            provider: self.name.clone(),
+            model: self.model.clone(),
+            segments,
+            skipped: Vec::new(),
+            hints_sent: hints.len(),
+        })
     }
 
     fn call_transcriptions(&self, clip: &Clip, timeout: Duration) -> anyhow::Result<(String, Vec<Segment>)> {
@@ -294,10 +344,12 @@ pub const BUDGET: Duration = Duration::from_secs(280);
 /// A provider is not started with less time than this left: it could not finish.
 const LEAST: Duration = Duration::from_secs(5);
 
-/// The providers in the user's order.
+/// The providers in the user's order, and the words the user listed to be heard (`LIFE_ASR_HINTS`), which go before
+/// any other hint.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Chain {
     pub providers: Vec<Provider>,
+    pub words: Vec<String>,
 }
 
 impl Chain {
@@ -312,6 +364,13 @@ impl Chain {
             anyhow::bail!("음성 모델 주소가 설정되지 않았습니다");
         }
         let started = Instant::now();
+        let mut hints: Vec<String> = self.words.clone();
+        for h in clip.hints {
+            if !hints.contains(h) {
+                hints.push(h.clone());
+            }
+        }
+        let clip = &Clip { hints: &hints, ..*clip };
         let mut skipped: Vec<String> = Vec::new();
         for p in &self.providers {
             if !p.allowed() {
@@ -369,6 +428,8 @@ mod tests {
             key: None,
             send_out,
             timeout: Duration::from_secs(90),
+            send_hints: false,
+            hint_chars: 200,
         }
     }
 
@@ -379,6 +440,7 @@ mod tests {
             model: p.model.clone(),
             segments: vec![],
             skipped: vec![],
+            hints_sent: 0,
         })
     }
 
@@ -404,7 +466,10 @@ mod tests {
 
     #[test]
     fn the_next_provider_is_tried_and_who_failed_is_kept() {
-        let chain = Chain { providers: vec![p("a", "http://127.0.0.1/a", false), p("b", "http://127.0.0.1/b", false)] };
+        let chain = Chain {
+            providers: vec![p("a", "http://127.0.0.1/a", false), p("b", "http://127.0.0.1/b", false)],
+            ..Chain::default()
+        };
         let t = chain
             .run(&Clip::wav(b"x"), BUDGET, |p, _, _| if p.name == "a" { Err(anyhow::anyhow!("down")) } else { ok(p) })
             .unwrap();
@@ -417,6 +482,7 @@ mod tests {
     fn an_outside_provider_is_not_asked_unless_turned_on() {
         let chain = Chain {
             providers: vec![p("밖", "https://api.example.com/v1/x", false), p("집", "http://127.0.0.1/x", false)],
+            ..Chain::default()
         };
         let mut asked = Vec::new();
         let t = chain
@@ -428,7 +494,7 @@ mod tests {
         assert_eq!(asked, vec!["집"]);
         assert_eq!(t.skipped, vec!["밖: 외부 전송 꺼짐"]);
 
-        let on = Chain { providers: vec![p("밖", "https://api.example.com/v1/x", true)] };
+        let on = Chain { providers: vec![p("밖", "https://api.example.com/v1/x", true)], ..Chain::default() };
         assert_eq!(on.run(&Clip::wav(b"x"), BUDGET, |p, _, _| ok(p)).unwrap().provider, "밖");
     }
 
@@ -436,6 +502,7 @@ mod tests {
     fn when_all_fail_the_error_is_all_failed_and_names_no_address() {
         let chain = Chain {
             providers: vec![p("a", "http://127.0.0.1/a", false), p("밖", "https://secret.example.com/x", false)],
+            ..Chain::default()
         };
         let e = chain.run(&Clip::wav(b"x"), BUDGET, |_, _, _| Err(anyhow::anyhow!("down"))).unwrap_err();
         assert!(e.downcast_ref::<AllFailed>().is_some());
@@ -446,7 +513,7 @@ mod tests {
 
     #[test]
     fn each_call_gets_at_most_what_is_left_of_the_budget() {
-        let chain = Chain { providers: vec![p("a", "http://127.0.0.1/a", false)] };
+        let chain = Chain { providers: vec![p("a", "http://127.0.0.1/a", false)], ..Chain::default() };
         let mut given = Duration::ZERO;
         chain
             .run(&Clip::wav(b"x"), Duration::from_secs(30), |p, _, t| {
@@ -500,6 +567,42 @@ mod tests {
         let mut x = p("a", "http://127.0.0.1/a", false);
         x.key = Some("sk-secret".into());
         assert!(!format!("{x:?}").contains("sk-secret"));
+    }
+
+    #[test]
+    fn hints_fit_the_limit_from_the_top_and_stay_home_unless_turned_on() {
+        let h: Vec<String> = ["궁정원", "이삭엔지니어링", "Ultivis"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(fit(&h, 100), h);
+        assert_eq!(fit(&h, 12), vec!["궁정원", "이삭엔지니어링"], "3 + 2 + 7 characters");
+        assert!(fit(&h, 2).is_empty());
+
+        let home = p("집", "http://127.0.0.1/x", false);
+        assert_eq!(home.hints_for(&h).len(), 3);
+        let out_with_audio = p("밖", "https://api.example.com/x", true);
+        assert!(out_with_audio.hints_for(&h).is_empty(), "audio on does not send the address book");
+        let out_with_hints = Provider { send_hints: true, ..out_with_audio };
+        assert_eq!(out_with_hints.hints_for(&h).len(), 3);
+        let none = Provider { hint_chars: 0, ..home };
+        assert!(none.hints_for(&h).is_empty());
+    }
+
+    #[test]
+    fn the_listed_words_go_first_and_each_provider_gets_its_own_hints() {
+        let chain = Chain {
+            providers: vec![p("밖", "https://api.example.com/x", true), p("집", "http://127.0.0.1/x", false)],
+            words: vec!["Ultivis".into()],
+        };
+        let found = vec!["궁정원".to_string(), "Ultivis".to_string()];
+        let clip = Clip { hints: &found, ..Clip::wav(b"x") };
+        let mut seen: Vec<(String, Vec<String>)> = Vec::new();
+        chain
+            .run(&clip, BUDGET, |p, c, _| {
+                seen.push((p.name.clone(), p.hints_for(c.hints)));
+                Err(anyhow::anyhow!("down"))
+            })
+            .unwrap_err();
+        assert_eq!(seen[0], ("밖".to_string(), vec![]));
+        assert_eq!(seen[1], ("집".to_string(), vec!["Ultivis".to_string(), "궁정원".to_string()]));
     }
 
     #[test]

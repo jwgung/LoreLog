@@ -141,6 +141,30 @@ fn speech_providers_are_the_numbered_ones_in_order_then_the_old_address() {
 }
 
 #[test]
+fn hints_go_out_only_where_turned_on_and_listed_words_come_first() {
+    let file = map(&[
+        ("LIFE_ASR_HINTS", "Ultivis, MODIA ,, Ultivis"),
+        ("LIFE_ASR_1_URL", "https://api.example.com/v1"),
+        ("LIFE_ASR_1_KIND", "chat"),
+        ("LIFE_ASR_1_SEND_OUT", "yes"),
+        ("LIFE_ASR_2_URL", "https://stt.example.com/x"),
+        ("LIFE_ASR_2_SEND_OUT", "yes"),
+        ("LIFE_ASR_2_SEND_HINTS", "yes"),
+        ("LIFE_ASR_2_HINT_CHARS", "50"),
+        ("LIFE_ASR_URL", "https://asr.example.com/x"),
+    ]);
+    let chain = Models::from_maps(&file, &map(&[])).speech();
+    assert_eq!(chain.words, vec!["Ultivis", "MODIA"], "listed words, cleaned, each once");
+    let [chat, stt, old] = &chain.providers[..] else { panic!("{:?}", chain.providers) };
+    assert_eq!((chat.send_hints, chat.hint_chars), (false, 600), "audio on, hints off by default");
+    assert_eq!((stt.send_hints, stt.hint_chars), (true, 50));
+    assert_eq!((old.send_hints, old.hint_chars), (false, 200), "the old address keeps its hints at home");
+    let names = vec!["궁정원".to_string()];
+    assert!(chat.hints_for(&names).is_empty() && old.hints_for(&names).is_empty());
+    assert_eq!(stt.hints_for(&names), names);
+}
+
+#[test]
 fn keys_and_extra_providers_never_reach_the_settings_screen() {
     let m = Models::from_maps(
         &map(&[("LIFE_ASR_KEY", "sk-old"), ("LIFE_ASR_1_URL", "http://x/a"), ("LIFE_ASR_1_KEY", "sk-new")]),

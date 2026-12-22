@@ -97,6 +97,12 @@ fn parse_bind(v: &str) -> Result<Vec<IpAddr>, String> {
 /// (`transcriptions`, the default, or `chat`), `_KEY`, `_SEND_OUT` (`yes` lets audio go to an address outside this
 /// device and the user's networks), `_NAME` and `_TIMEOUT` (seconds, default 90). `LIFE_ASR_KEY` is the key of the
 /// `LIFE_ASR_URL` server, if it needs one. The keys and the extra providers are not shown on the settings screen.
+///
+/// Hints (names from the address book and the calendar, see [`crate::speech_hints`]): `LIFE_ASR_HINTS` lists words to
+/// put first (comma-separated). `_HINT_CHARS` is how many characters of hints a provider takes (0: none), and
+/// `_SEND_HINTS=yes` lets them go to a provider outside this device and the user's networks; it is separate from
+/// `_SEND_OUT` and off unless written. For `LIFE_ASR_URL` the same are `LIFE_ASR_HINT_CHARS` and
+/// `LIFE_ASR_SEND_HINTS`.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Models {
@@ -111,6 +117,19 @@ pub struct Models {
     /// the numbered speech providers, in order; never sent to the settings screen (they hold keys)
     #[serde(skip)]
     pub asr_more: Vec<Provider>,
+    /// `LIFE_ASR_HINTS`: words to put before any other hint
+    #[serde(skip)]
+    pub asr_words: Vec<String>,
+    /// `LIFE_ASR_SEND_HINTS` and `LIFE_ASR_HINT_CHARS` of the `LIFE_ASR_URL` server
+    #[serde(skip)]
+    pub asr_send_hints: bool,
+    #[serde(skip)]
+    pub asr_hint_chars: Option<usize>,
+}
+
+/// Is a setting turned on (`yes`, `true`, `1` or `on`)?
+fn on(v: &str) -> bool {
+    matches!(v.trim().to_ascii_lowercase().as_str(), "yes" | "true" | "1" | "on")
 }
 
 /// How long one numbered speech provider may take when `_TIMEOUT` says nothing.
@@ -142,8 +161,10 @@ fn numbered_speech(names: impl Iterator<Item = String>, get: impl Fn(&str) -> St
             url,
             model: key("MODEL"),
             key: Some(key("KEY")).filter(|k| !k.is_empty()),
-            send_out: matches!(key("SEND_OUT").trim().to_ascii_lowercase().as_str(), "yes" | "true" | "1" | "on"),
+            send_out: on(&key("SEND_OUT")),
             timeout: std::time::Duration::from_secs(timeout),
+            send_hints: on(&key("SEND_HINTS")),
+            hint_chars: key("HINT_CHARS").parse().unwrap_or(crate::speech::default_hint_chars(kind)),
         });
     }
     out
@@ -166,6 +187,17 @@ impl Models {
             embed_model: get("LIFE_EMBED_MODEL"),
             asr_key: get("LIFE_ASR_KEY"),
             asr_more: numbered_speech(file.keys().chain(env.keys()).cloned(), get),
+            asr_words: get("LIFE_ASR_HINTS").split(',').filter_map(crate::speech_hints::clean).fold(
+                Vec::new(),
+                |mut v, w| {
+                    if !v.contains(&w) {
+                        v.push(w);
+                    }
+                    v
+                },
+            ),
+            asr_send_hints: on(&get("LIFE_ASR_SEND_HINTS")),
+            asr_hint_chars: get("LIFE_ASR_HINT_CHARS").parse().ok(),
         }
     }
 
@@ -182,9 +214,11 @@ impl Models {
                 key: Some(self.asr_key.clone()).filter(|k| !k.is_empty()),
                 send_out: true,
                 timeout: crate::speech::BUDGET,
+                send_hints: self.asr_send_hints,
+                hint_chars: self.asr_hint_chars.unwrap_or(crate::speech::default_hint_chars(Kind::Transcriptions)),
             });
         }
-        Chain { providers }
+        Chain { providers, words: self.asr_words.clone() }
     }
 
     /// The embedding model on the chat model's server, or None when either is not set (embedding is off).
