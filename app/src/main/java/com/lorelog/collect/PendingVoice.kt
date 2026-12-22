@@ -54,7 +54,7 @@ object PendingVoice {
      * 실패(null)하면 파일을 남기고 false.
      */
     suspend fun transcribeFile(context: Context, f: File): Boolean = withContext(Dispatchers.IO) {
-        val text = ServerTranscriber.transcribe(context, f)
+        val text = ServerTranscriber.transcribe(context, f, recordedAt(f))
         if (text == null) {
             Log.w(TAG, "transcribe failed, keep ${f.name} (${f.length()} bytes)")
             return@withContext false
