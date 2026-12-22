@@ -202,11 +202,37 @@ fn a_missing_draft_is_made_in_the_background_then_served() {
 #[test]
 fn speech_is_transcribed_and_a_failure_names_only_its_kind() {
     let s = Server::start();
-    assert_eq!(s.post("/transcribe", b"wavdata"), (200, json!({"text": "7바이트 들음"})));
+    assert_eq!(
+        s.post("/transcribe", b"wavdata"),
+        (200, json!({"text": "7바이트 들음", "by": {"provider": "fake", "model": "m"}}))
+    );
     assert_eq!(s.post("/transcribe", b""), (413, json!({"error": "too large or empty", "max_bytes": 1 << 20})));
     let (status, body) = s.post("/transcribe", b"broken");
     assert_eq!(status, 502);
     assert!(body["error"].as_str().unwrap().starts_with("asr failed: "));
+    assert_eq!(s.post("/transcribe", b"nobody"), (502, json!({"error": "asr failed: AllFailed"})));
+}
+
+#[test]
+fn who_wrote_it_down_is_noted_without_the_audio_or_the_text() {
+    let s = Server::start();
+    s.post("/transcribe", b"wavdata");
+    s.post("/transcribe", b"nobody");
+    let dir = s.paths.raw().join("asr");
+    let text: String =
+        std::fs::read_dir(&dir).unwrap().map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap()).collect();
+    let lines: Vec<serde_json::Value> = text.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(lines.len(), 2, "{text}");
+    let ok = lines.iter().find(|l| l["ok"] == true).unwrap();
+    assert_eq!(
+        (ok["provider"].as_str(), ok["model"].as_str(), ok["chars"].as_u64()),
+        (Some("fake"), Some("m"), Some(7))
+    );
+    assert_eq!(ok["bytes"], 7);
+    let failed = lines.iter().find(|l| l["ok"] == false).unwrap();
+    assert_eq!(failed["error"], "AllFailed");
+    assert_eq!(failed["skipped"], json!(["밖: 외부 전송 꺼짐", "집: HTTP 503"]));
+    assert!(!text.contains("들음") && !text.contains("wavdata"), "no text or audio is kept: {text}");
 }
 
 // ---------- "틀렸어": one pair wherever it is said (#10) ----------

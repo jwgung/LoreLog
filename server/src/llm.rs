@@ -180,16 +180,9 @@ impl Embedder for WordsEmbedder {
 
 // ---------- speech ----------
 
-pub trait Speech: Send + Sync {
-    /// The text of a recording (wav bytes).
-    fn transcribe(&self, audio: &[u8]) -> anyhow::Result<String>;
-}
-
-/// The user's speech model (`LIFE_ASR_URL`, `LIFE_ASR_MODEL`). The audio is forwarded and never written to disk.
-pub struct HttpSpeech {
-    pub url: String,
-    pub model: String,
-}
+/// The speech side lives in [`crate::speech`] (one or more providers in order, ADR 0008); these names stay here for
+/// the callers that took them from this module.
+pub use crate::speech::{Clip, Speech, Transcript};
 
 static TAG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[[A-Za-z][A-Za-z ]{1,30}\]").unwrap());
 static SPACES_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s{2,}").unwrap());
@@ -197,35 +190,6 @@ static SPACES_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s{2,}").unwra
 /// The model's text without sound tags such as `[Environmental Sounds]`, spaces collapsed.
 pub fn clean_transcript(text: &str) -> String {
     SPACES_RE.replace_all(&TAG_RE.replace_all(text, ""), " ").trim().to_string()
-}
-
-impl Speech for HttpSpeech {
-    fn transcribe(&self, audio: &[u8]) -> anyhow::Result<String> {
-        use sha1::Digest;
-        if self.url.is_empty() {
-            anyhow::bail!("음성 모델 주소가 설정되지 않았습니다");
-        }
-        let boundary = format!("----lifeasr{}", &hex::encode(sha1::Sha1::digest(&audio[..audio.len().min(64)]))[..16]);
-        let mut body = Vec::new();
-        for (name, value) in [("model", self.model.as_str()), ("language", "ko")] {
-            body.extend(
-                format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n")
-                    .as_bytes(),
-            );
-        }
-        body.extend(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\nContent-Type: audio/wav\r\n\r\n").as_bytes());
-        body.extend_from_slice(audio);
-        body.extend(format!("\r\n--{boundary}--\r\n").as_bytes());
-        let agent: ureq::Agent =
-            ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(300))).build().into();
-        let v: Value = agent
-            .post(&self.url)
-            .header("Content-Type", format!("multipart/form-data; boundary={boundary}"))
-            .send(&body[..])?
-            .body_mut()
-            .read_json()?;
-        Ok(clean_transcript(v.get("text").and_then(Value::as_str).unwrap_or("")))
-    }
 }
 
 #[cfg(test)]
@@ -247,7 +211,7 @@ mod tests {
         let ask = Ask::new(0.0, 10, false, 1);
         let chat = Http { url: String::new(), model: String::new() }.complete(&[], ask).unwrap_err();
         assert_eq!(chat.to_string(), "대화 모델 주소가 설정되지 않았습니다");
-        let speech = HttpSpeech { url: String::new(), model: String::new() }.transcribe(b"x").unwrap_err();
+        let speech = crate::speech::Chain::default().transcribe(&Clip::wav(b"x")).unwrap_err();
         assert_eq!(speech.to_string(), "음성 모델 주소가 설정되지 않았습니다");
     }
 
