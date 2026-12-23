@@ -40,6 +40,9 @@ class LogStore(context: Context, password: ByteArray) {
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_cal_ts ON $TABLE_CAL(ts)")
         db.execSQL("CREATE TABLE IF NOT EXISTS $TABLE_CONV (id INTEGER PRIMARY KEY AUTOINCREMENT, start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL, participants TEXT NOT NULL, source TEXT NOT NULL, status TEXT NOT NULL, context TEXT NOT NULL)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_conv_start ON $TABLE_CONV(start_ms)")
+        // 메신저 채팅방 화면 한 장(보이는 글자와 위치, ChatScreen.encode). 해석은 서랍이 한다.
+        db.execSQL("CREATE TABLE IF NOT EXISTS $TABLE_CHAT (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, pkg TEXT NOT NULL, label TEXT NOT NULL, nodes TEXT NOT NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_chat_ts ON $TABLE_CHAT(ts)")
         // 기존 DB(열 없는 calendar_event)를 위한 보강. 이미 있으면 무시.
         runCatching { db.execSQL("ALTER TABLE $TABLE_CAL ADD COLUMN attendees TEXT NOT NULL DEFAULT ''") }
         // 음성 행에 보관 오디오 파일명(voice_kept/ 아래). 내보낸 뒤 또는 보존 기간 뒤 지우면 NULL.
@@ -198,6 +201,16 @@ class LogStore(context: Context, password: ByteArray) {
             put("text", text)
         }
         return db.insert(TABLE_SCREEN, null, values)
+    }
+
+    fun insertChatScreen(timestampMs: Long, packageName: String, label: String, nodes: String): Long {
+        val values = ContentValues().apply {
+            put("ts", timestampMs)
+            put("pkg", packageName)
+            put("label", label)
+            put("nodes", nodes)
+        }
+        return db.insert(TABLE_CHAT, null, values)
     }
 
     fun recentScreen(limit: Int): List<ScreenContentEvent> {
@@ -440,17 +453,17 @@ class LogStore(context: Context, password: ByteArray) {
         }
         emit("voice", TABLE_VOICE, arrayOf("id", "ts", "text", "speaker"))
         emit("app", TABLE_APP, arrayOf("id", "ts", "pkg", "label"))
-        emit("screen", TABLE_SCREEN, arrayOf("id", "ts", "pkg", "label", "text"))
-        emit("location", TABLE_LOCATION, arrayOf("id", "ts", "lat", "lon", "accuracy"))
+XX, TABLE_LOCATION, arrayOf("id", "ts", "lat", "lon", "accuracy"))
         emit("notification", TABLE_NOTIF, arrayOf("id", "ts", "pkg", "label", "title", "text"))
         emit("comm", TABLE_COMM, arrayOf("id", "ts", "kind", "direction", "party", "party_name", "content"))
         emit("calendar", TABLE_CAL, arrayOf("id", "ts", "title", "location", "end_ms", "attendees"))
         emit("conversation", TABLE_CONV, arrayOf("id", "start_ms", "end_ms", "participants", "source", "status", "context"))
+        emit("chat_screen", TABLE_CHAT, arrayOf("id", "ts", "pkg", "label", "nodes"))
         return NewRows(lines, newIds)
     }
 
     /** 증분 내보내기가 커서로 쓰는 테이블 이름들. */
-    fun tables(): List<String> = listOf(TABLE_VOICE, TABLE_APP, TABLE_SCREEN, TABLE_LOCATION, TABLE_NOTIF, TABLE_COMM, TABLE_CAL, TABLE_CONV)
+    fun tables(): List<String> = listOf(TABLE_VOICE, TABLE_APP, TABLE_SCREEN, TABLE_LOCATION, TABLE_NOTIF, TABLE_COMM, TABLE_CAL, TABLE_CONV, TABLE_CHAT)
 
     /**
      * 보존 정리. 각 원본 테이블에서 ts < [cutoffMs] 이고 이미 내보낸(id <= 해당 테이블의
@@ -458,7 +471,7 @@ class LogStore(context: Context, password: ByteArray) {
      */
     fun prune(cutoffMs: Long, exportedLastIds: Map<String, Long>): Int {
         var deleted = 0
-        for (table in listOf(TABLE_VOICE, TABLE_APP, TABLE_SCREEN, TABLE_LOCATION, TABLE_NOTIF, TABLE_COMM, TABLE_CAL)) {
+        for (table in listOf(TABLE_VOICE, TABLE_APP, TABLE_SCREEN, TABLE_LOCATION, TABLE_NOTIF, TABLE_COMM, TABLE_CAL, TABLE_CHAT)) {
             val lastExported = exportedLastIds[table] ?: 0L
             deleted += db.delete(table, "ts < ? AND id <= ?", arrayOf(cutoffMs.toString(), lastExported.toString()))
         }
@@ -475,6 +488,7 @@ class LogStore(context: Context, password: ByteArray) {
         db.delete(TABLE_COMM, null, null)
         db.delete(TABLE_CAL, null, null)
         db.delete(TABLE_CONV, null, null)
+        db.delete(TABLE_CHAT, null, null)
     }
 
     companion object {
@@ -487,5 +501,6 @@ class LogStore(context: Context, password: ByteArray) {
         private const val TABLE_COMM = "comm_event"
         private const val TABLE_CAL = "calendar_event"
         private const val TABLE_CONV = "conversation"
+        private const val TABLE_CHAT = "chat_screen"
     }
 }

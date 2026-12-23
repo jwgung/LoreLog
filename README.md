@@ -49,7 +49,7 @@ Everything runs in one foreground service, and you toggle each source in setting
 |---|---|---|
 | **Voice** | Record → sent to the drawer for transcription | Silero VAD (neural) captures **only when someone speaks**. Keeps running with the screen off. Text only |
 | **App usage** | UsageStatsManager | Which app, when |
-| **On-screen content** | AccessibilityService | Text you see inside apps. **Sensitive apps (banking, payments) excluded** |
+| **On-screen content** | AccessibilityService | Text you see inside apps. **Sensitive apps (banking, payments) excluded**. In a KakaoTalk chat, the words and where they sit are kept each time the screen changes, so the drawer can tell who sent what, yours included (only chats you allowed reach the summary, ADR 0009) |
 | **Location** | FusedLocationProvider | Every 5 min, low power, batched |
 | **Notifications** | NotificationListenerService | Title and body of notifications you receive |
 | **Calls / SMS** | CallLog · SMS · Contacts | Who and when (number → name) |

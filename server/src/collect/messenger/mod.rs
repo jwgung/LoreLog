@@ -8,6 +8,7 @@
 //! The chat to import is one the user chose and exported themselves, so it is kept and indexed whole: the allowed
 //! senders (which notifications may be read) do not apply to it.
 pub mod kakao;
+pub mod screen;
 
 use chrono::{DateTime, Local};
 use serde_json::{Value, json};

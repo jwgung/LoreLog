@@ -86,3 +86,49 @@ fn the_import_endpoint_reads_the_file_and_names_a_room_the_file_does_not() {
     assert_eq!(s.post("/messenger/import", "아무 글\n".as_bytes()).0, 400);
     assert_eq!(s.call("POST", "/messenger/import", Some(WINDOWS.as_bytes()), &[], Some("wrong")).0, 401);
 }
+
+/// A KakaoTalk chat screen as the phone keeps it: the words it showed and where.
+fn chat_screen(ts: i64) -> serde_json::Value {
+    let n = json!([
+        ["영업팀", 120, 90, 300, 150],
+        ["김과장", 160, 400, 300, 440],
+        ["디팜스테크 도면 보냈어요", 160, 450, 700, 540],
+        ["오후 1:12", 710, 500, 840, 540],
+        ["받았습니다 검토해서 회신드릴게요", 500, 760, 1040, 850],
+        ["오후 1:14", 350, 810, 490, 850]
+    ]);
+    json!({"type": "chat_screen", "ts": ts, "pkg": "com.kakao.talk", "label": "카카오톡",
+           "nodes": json!({"w": 1080, "h": 2400, "n": n}).to_string()})
+}
+
+#[test]
+fn a_chat_seen_on_the_screen_gives_the_users_own_messages_for_an_allowed_chat_only() {
+    use life_server::assistant::senders::save_allow;
+    let dir = tempfile::tempdir().unwrap();
+    let p = Paths::under(dir.path());
+    fs::create_dir_all(p.raw().join("lorelog")).unwrap();
+    let day = "2026-10-21";
+    let seen = common::ms(2026, 10, 21, 13, 20);
+    let n = json!({"type": "notification", "pkg": "com.kakao.talk", "label": "카카오톡", "title": "김과장",
+                   "text": "디팜스테크 도면 보냈어요", "ts": common::ms(2026, 10, 21, 13, 12)});
+    let body = [chat_screen(seen - 60_000), chat_screen(seen), n].map(|v| v.to_string()).join("\n");
+    fs::write(p.raw().join(format!("lorelog/{day}.ndjson")), body).unwrap();
+
+    assert!(gather_lorelog(&p, day).msgs.is_empty(), "nothing before the user allows the chat");
+
+    save_allow(&p, &[json!("카카오톡: 영업팀")]).unwrap();
+    let out = gather_lorelog(&p, day);
+    let lines = &out.msgs["카카오톡: 영업팀"];
+    assert_eq!(lines.len(), 2, "two screens and a notification of one message: {lines:?}");
+    assert!(lines[0].starts_with("13:12 김과장: 디팜스테크"), "{lines:?}");
+    assert!(lines[1].starts_with("13:14 나: 받았습니다"), "{lines:?}");
+    assert!(!out.msgs.contains_key("카카오톡: 김과장"), "the notification is not counted again");
+
+    for d in [p.vault.join("Mail"), p.vault.join("Events")] {
+        fs::create_dir_all(d).unwrap();
+    }
+    let mut lib = Librarian::open(&p, None, Duration::from_secs(5)).unwrap();
+    lib.update(false).unwrap();
+    let found = lib.search("검토해서 회신", 10, None).unwrap();
+    assert!(found.iter().any(|h| h.to_string().contains("영업팀 — 나: 받았습니다")), "{found:?}");
+}

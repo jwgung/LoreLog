@@ -420,10 +420,26 @@ fn trace_docs(day: &str, groups: Vec<(&str, Vec<String>)>) -> Vec<Doc> {
 pub fn lorelog_docs(day: &str, lines: &[Record], convs: &Conversations, allow: &BTreeSet<String>) -> Vec<Doc> {
     let (mut msgs, mut comm, mut voice) = (Vec::new(), Vec::new(), Vec::new());
     let mut apps: Counter<String> = Counter::default();
+    // the chats seen on the screen (the user's messages too), for a chat the user allowed; a notification of a message
+    // seen there is not indexed again
+    let mut seen_words: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut chat: Vec<(i64, String)> = Vec::new();
+    for m in crate::collect::messenger::screen::messages(lines) {
+        seen_words.insert((m.app.clone(), m.text.split_whitespace().collect::<Vec<_>>().join(" ")));
+        if crate::assistant::senders::is_allowed(allow, &m.app, &m.room) {
+            let ts = m.at.timestamp_millis();
+            chat.push((ts, format!("{} {}: {} — {}: {}", hm(Some(ts)), m.app, m.room, m.sender, m.text)));
+        }
+    }
     for d in lines {
         let t = d.get("type").and_then(Value::as_str).unwrap_or("");
         let at = hm(as_int(d.get("ts")));
         match t {
+            "notification"
+                if seen_words.contains(&(
+                    pystr(d.get("label")),
+                    pystr(d.get("text")).split_whitespace().collect::<Vec<_>>().join(" "),
+                )) => {}
             "notification" if !noise(d) && record_allowed(allow, d) => {
                 let text = if d.contains_key("text") { pystr(d.get("text")) } else { String::new() };
                 let line = format!("{at} {}: {} — {text}", pystr(d.get("label")), pystr(d.get("title")));
@@ -462,6 +478,7 @@ pub fn lorelog_docs(day: &str, lines: &[Record], convs: &Conversations, allow: &
     } else {
         vec![apps.most_common(usize::MAX).into_iter().map(|(k, v)| format!("{k} x{v}")).collect::<Vec<_>>().join(", ")]
     };
+    msgs.extend(chat.into_iter().map(|c| c.1));
     trace_docs(day, vec![("메신저", msgs), ("통화/문자", comm), ("대화", voice), ("앱", app_line)])
 }
 

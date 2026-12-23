@@ -86,6 +86,11 @@ fn local(t: NaiveDateTime) -> Option<DateTime<Local>> {
     Local.from_local_datetime(&t).earliest()
 }
 
+/// Whether a line is one KakaoTalk writes about the chat (someone came in, left, a message was deleted).
+pub fn is_notice(text: &str) -> bool {
+    notice(text)
+}
+
 fn notice(text: &str) -> bool {
     NOTICES.iter().any(|n| text.trim_end().ends_with(n))
 }
