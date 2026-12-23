@@ -31,7 +31,7 @@ const HELP: &str = r#"life-ingest: collection endpoint that any client (phone, P
                              "no", or a choice with `wrong`
   POST /corrections          body: {wrong, right, ref: summary:<date>|chat:<date>|todo:<id>}; keeps the pair in
                              raw/corrections, applies it (the day's note, the chat, the to-do's name), returns {changed}
-  POST /transcribe           body: audio (wav); returns {text} from the speech model (LIFE_ASR_URL); nothing is stored
+  POST /transcribe           body: audio (wav); returns {text, by} from the speech providers (LIFE_ASR_<n>_*, then LIFE_ASR_URL); only who wrote it down is noted (raw/asr), never the audio or the text
   GET  /todos                proposed (found by the model), open and recently done to-dos (+ extracting flag)
   POST /todos                body: {text}; add the user's own to-do
   POST /todos/<id>           body: {action: accept|done|dismiss|reopen}; 409 when the to-do is not in a state for it
@@ -60,6 +60,11 @@ Settings: <config>/ingest.env  (KEY=VALUE, mode 600; <config> is LIFE_CONF_DIR, 
                               the chat and speech models (OpenAI-compatible, e.g. Ollama http://127.0.0.1:11434/v1);
                               the environment wins over this file. None is built in: unset, the chat and voice answer
                               that no address is set and the graph waits
+  LIFE_ASR_KEY                key of the LIFE_ASR_URL server, if it needs one
+  LIFE_ASR_<n>_URL ...        more speech providers, tried in order of n before LIFE_ASR_URL; each with _MODEL,
+                              _KIND (transcriptions: the /audio/transcriptions address; chat: a chat model's base
+                              address that takes audio), _KEY, _NAME, _TIMEOUT (seconds, 90) and _SEND_OUT=yes to
+                              let audio go to an address outside this device and your networks (ADR 0008)
 
 Usage: life-ingest [-h]"#;
 

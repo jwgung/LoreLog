@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use life_server::config::Paths;
 use life_server::host::{self, IngestSettings, Models};
+use life_server::speech::Kind;
 
 fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
     pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
@@ -89,6 +90,82 @@ fn model_addresses_come_from_the_file_and_the_environment_wins() {
         "an empty variable hides nothing"
     );
     assert_eq!((m.asr_url.as_str(), m.asr_model.as_str()), ("", ""), "an empty variable is not a setting");
+}
+
+#[test]
+fn speech_providers_are_the_numbered_ones_in_order_then_the_old_address() {
+    let file = map(&[
+        ("LIFE_ASR_URL", "http://gungbuntu:8000/v1/audio/transcriptions"),
+        ("LIFE_ASR_MODEL", "whisper"),
+        ("LIFE_ASR_10_URL", "https://api.example.com/v1"),
+        ("LIFE_ASR_10_KIND", "chat"),
+        ("LIFE_ASR_10_MODEL", "audio-model"),
+        ("LIFE_ASR_10_KEY", "sk-file"),
+        ("LIFE_ASR_10_SEND_OUT", "yes"),
+        ("LIFE_ASR_10_NAME", "밖의 모델"),
+        ("LIFE_ASR_2_URL", "https://stt.example.com/v1/audio/transcriptions"),
+        ("LIFE_ASR_2_TIMEOUT", "30"),
+        ("LIFE_ASR_3_URL", "http://127.0.0.1:9000/x"),
+        ("LIFE_ASR_3_KIND", "gemini"),
+        ("LIFE_ASR_4_MODEL", "no address"),
+    ]);
+    let env = map(&[("LIFE_ASR_10_KEY", "sk-env")]);
+    let m = Models::from_maps(&file, &env);
+    let chain = m.speech();
+    let names: Vec<&str> = chain.providers.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, vec!["ASR 2", "밖의 모델", "LIFE_ASR"], "by number, an unknown kind and no address left out");
+    let p2 = &chain.providers[0];
+    assert_eq!((p2.kind, p2.send_out, p2.timeout.as_secs()), (Kind::Transcriptions, false, 30));
+    assert!(!p2.allowed(), "outside and not turned on");
+    let p10 = &chain.providers[1];
+    assert_eq!(
+        (p10.kind, p10.key.as_deref(), p10.send_out),
+        (Kind::Chat, Some("sk-env"), true),
+        "the environment wins"
+    );
+    assert!(p10.allowed());
+    let old = &chain.providers[2];
+    assert_eq!(
+        (old.url.as_str(), old.model.as_str(), old.key.as_deref()),
+        ("http://gungbuntu:8000/v1/audio/transcriptions", "whisper", None)
+    );
+    assert!(old.allowed(), "the address the user always set is asked as before");
+
+    let only_old =
+        Models::from_maps(&map(&[("LIFE_ASR_URL", "https://asr.example.com/x"), ("LIFE_ASR_KEY", "k")]), &map(&[]));
+    let c = only_old.speech();
+    assert_eq!(c.providers.len(), 1);
+    assert!(c.providers[0].allowed(), "an old https address keeps working");
+    assert_eq!(c.providers[0].key.as_deref(), Some("k"));
+    assert!(Models::default().speech().providers.is_empty());
+}
+
+#[test]
+fn keys_and_extra_providers_never_reach_the_settings_screen() {
+    let m = Models::from_maps(
+        &map(&[("LIFE_ASR_KEY", "sk-old"), ("LIFE_ASR_1_URL", "http://x/a"), ("LIFE_ASR_1_KEY", "sk-new")]),
+        &map(&[]),
+    );
+    let shown = serde_json::to_string(&m).unwrap();
+    assert!(!shown.contains("sk-"), "{shown}");
+    let back: Models = serde_json::from_str(&shown).unwrap();
+    assert!(back.asr_more.is_empty() && back.asr_key.is_empty());
+}
+
+#[test]
+fn saving_the_screen_keeps_the_extra_speech_providers() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::under(dir.path());
+    let file = host::ingest_env(&paths);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "LIFE_ASR_1_URL=http://127.0.0.1:9/x\nLIFE_ASR_1_KEY=sk-keep\nLIFE_ASR_KEY=sk-old\n")
+        .unwrap();
+    let mut m = host::saved_models(&paths);
+    m.asr_url = "http://127.0.0.1:8/y".into();
+    host::save_models(&paths, &m).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("LIFE_ASR_1_KEY=sk-keep") && text.contains("LIFE_ASR_KEY=sk-old"), "{text}");
+    assert_eq!(host::saved_models(&paths).speech().providers.len(), 2);
 }
 
 #[test]
