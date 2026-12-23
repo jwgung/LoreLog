@@ -36,6 +36,10 @@ const HELP: &str = r#"life-ingest: collection endpoint that any client (phone, P
   POST /todos                body: {text}; add the user's own to-do
   POST /todos/<id>           body: {action: accept|done|dismiss|reopen}; 409 when the to-do is not in a state for it
   POST /todos/extract        extract new to-dos from the records in the background (throttled)
+  POST /messenger/import     body: a chat exported from a messenger, as the file came (KakaoTalk: Windows and phone
+                             text, Mac CSV). ?from=kakao picks the reader, ?room= names a chat the file does not
+                             name. Keeps the messages in raw/messenger (the same export again adds nothing), returns
+                             {app, via, room, messages, accepted, duplicates, first, last}; 400 when no reader reads it
   GET  /healthz              only reports that it is alive (no auth, reveals nothing else)
 
 - Raw data is only ever appended to <data dir>/raw/<source>/<YYYY-MM-DD>.ndjson; nothing is edited or deleted.

@@ -179,6 +179,7 @@ static ROUTES: LazyLock<Vec<(Method, Regex, Handler)>> = LazyLock::new(|| {
         (Method::GET, r(&format!("/diary/{DAY}(\\?refresh=1)?")), draft_get),
         (Method::POST, r(&format!("/diary/{DAY}")), diary_post),
         (Method::POST, r("/transcribe"), transcribe),
+        (Method::POST, r("/messenger/import(?:\\?([^#]{0,600}))?"), messenger_import),
         (Method::GET, r("/ingest/file/([0-9a-f]{64})"), file_has),
         (Method::POST, r("/ingest/file"), file_put),
         (Method::POST, r("/ingest/([a-z0-9_-]{1,32})/?"), ingest),
@@ -448,6 +449,34 @@ fn transcribe(app: &App, req: &Request, _: &regex::Captures) -> Result<Reply, Re
     match app.speech.transcribe(audio) {
         Ok(text) => Ok(Reply::ok(json!({"text": text}))),
         Err(e) => Ok(Reply::new(502, json!({"error": format!("asr failed: {}", crate::errors::kind(&e))}))),
+    }
+}
+
+/// A chat the user exported from a messenger (body: the file as it came). `?from=kakao` picks the adapter (else the
+/// first that reads it), `?room=` names the chat when the file does not.
+fn messenger_import(app: &App, req: &Request, caps: &regex::Captures) -> Result<Reply, Reply> {
+    use crate::collect::messenger;
+    let query = caps.get(1).map(|m| m.as_str()).unwrap_or("");
+    let param =
+        |k: &str| query.split('&').find_map(|kv| kv.strip_prefix(k).and_then(|v| v.strip_prefix('='))).map(decoded);
+    let body = String::from_utf8_lossy(req.blob(app.max_bytes)?).into_owned();
+    let (from, room) = (param("from"), param("room"));
+    match messenger::import(&app.store, &body, from.as_deref(), room.as_deref()).map_err(|e| internal(req, &e))? {
+        None => Ok(Reply::new(400, json!({"error": "not a chat export this server reads"}))),
+        Some(i) => {
+            log::info!(
+                "{} messenger {} messages {} stored {} duplicates {}",
+                Local::now().format("%H:%M:%S"),
+                i.via,
+                i.messages,
+                i.accepted,
+                i.duplicates
+            );
+            let day = |t: Option<chrono::DateTime<Local>>| t.map(|t| t.format("%Y-%m-%d").to_string());
+            Ok(Reply::ok(json!({"app": i.app, "via": i.via, "room": i.room, "messages": i.messages,
+                                "accepted": i.accepted, "duplicates": i.duplicates,
+                                "first": day(i.first), "last": day(i.last)})))
+        }
     }
 }
 

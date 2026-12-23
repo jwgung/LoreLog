@@ -245,6 +245,25 @@ fn hm_of(t: NaiveDateTime) -> String {
 
 pub fn gather_lorelog(paths: &Paths, day: &str) -> Lorelog {
     let mut out = Lorelog::default();
+    // the chats the user exported (#messenger): whole, so a notification of the same message is not counted again
+    let mut exported: HashSet<(String, String)> = HashSet::new();
+    let chats = paths.raw().join(crate::collect::messenger::SOURCE).join(format!("{day}.ndjson"));
+    if let Ok(recs) = read_records(&chats, None) {
+        let mut rows: Vec<(i64, String, String)> = Vec::new();
+        for d in &recs {
+            if let Some((ts, app, room, sender, text)) = crate::collect::messenger::read_back(d) {
+                exported.insert((app.clone(), text.split_whitespace().collect::<Vec<_>>().join(" ")));
+                let Some(at) = local(ts) else { continue };
+                let line = format!("{} {}: {}", hm_of(at), untrusted(&sender), untrusted(&take(&text, 80)));
+                rows.push((ts, format!("{}: {}", untrusted(&app), untrusted(&room)), line));
+            }
+        }
+        rows.sort_by_key(|r| r.0);
+        for (_, key, line) in rows {
+            out.notif.add(key.clone());
+            out.msgs.entry(key).or_default().push(line);
+        }
+    }
     let path = paths.raw().join("lorelog").join(format!("{day}.ndjson"));
     let Ok(bytes) = fs::read(&path) else {
         return out;
@@ -286,6 +305,11 @@ pub fn gather_lorelog(paths: &Paths, day: &str) -> Lorelog {
                     untrusted(&pystr(d.get("direction")))
                 ));
             }
+            "notification"
+                if exported.contains(&(
+                    pystr(d.get("label")),
+                    pystr(d.get("text")).split_whitespace().collect::<Vec<_>>().join(" "),
+                )) => {}
             "notification" if !noise(&d) && record_allowed(&allow, &d) => {
                 let key = format!("{}: {}", untrusted(&pystr(d.get("label"))), untrusted(&pystr(d.get("title"))));
                 out.notif.add(key.clone());
@@ -415,7 +439,7 @@ pub fn build_context(paths: &Paths, day: &str, summary: bool) -> String {
         ("통화/문자", lore.comm.clone()),
         ("대화(사용자가 본인 대화로 확인한 음성 전사, 오류 있음)", lore.voice.iter().take(30).cloned().collect()),
         ("PC에서 5분 넘게 머문 창(앱, 창 제목, 시간)", gather_pc(paths, day, 12)),
-        ("메신저 알림(사용자가 허용한 상대만, 건수: 최근 내용)", notif),
+        ("메신저(알림은 사용자가 허용한 상대만, 내보낸 대화는 전부, 건수: 최근 내용)", notif),
         ("앱 사용(기록 횟수)", lore.apps.most_common(12).into_iter().map(|(k, v)| format!("{k} x{v}")).collect()),
         ("위치", lore.places.iter().take(20).cloned().collect()),
     ];

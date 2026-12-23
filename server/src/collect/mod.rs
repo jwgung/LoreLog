@@ -4,6 +4,7 @@ pub mod carddav;
 pub mod imapc;
 pub mod mail;
 pub mod mailfiles;
+pub mod messenger;
 pub mod settings;
 pub mod setup;
 pub mod sources;

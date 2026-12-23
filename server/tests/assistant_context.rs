@@ -95,7 +95,9 @@ fn only_allowed_notifications_and_confirmed_voice_reach_the_prompt() {
     assert_eq!(out.voice.len(), 1);
     assert!(out.voice[0].contains("확인된 대화") && out.voice[0].contains("with 동료"));
     let ctx = build_context(&p, day, false);
-    assert!(ctx.contains("## 메신저 알림(사용자가 허용한 상대만, 건수: 최근 내용)\n- 카카오톡: 동료 x1: "));
+    assert!(ctx.contains(
+        "## 메신저(알림은 사용자가 허용한 상대만, 내보낸 대화는 전부, 건수: 최근 내용)\n- 카카오톡: 동료 x1: "
+    ));
     assert!(!ctx.contains("밥 먹었니"));
 }
 
