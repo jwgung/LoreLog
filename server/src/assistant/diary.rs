@@ -129,7 +129,11 @@ pub fn read_day(paths: &Paths, day: &str) -> Value {
     let stale = match generated {
         None => true,
         Some(g) => {
-            let inputs = [paths.raw().join("lorelog").join(format!("{day}.ndjson")), paths.allow_file.clone()];
+            let inputs = [
+                paths.raw().join("lorelog").join(format!("{day}.ndjson")),
+                paths.raw().join(crate::collect::messenger::SOURCE).join(format!("{day}.ndjson")),
+                paths.allow_file.clone(),
+            ];
             inputs.iter().any(|p| {
                 fs::metadata(p).and_then(|m| m.modified()).map(|t| DateTime::<Local>::from(t) > g).unwrap_or(false)
             })

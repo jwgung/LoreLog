@@ -128,6 +128,8 @@ pub enum Kind {
     Contacts,
     /// the files that went through mail, with the text read out of them (#15)
     MailFile,
+    /// chats the user exported from a messenger, one adapter per messenger
+    Messenger,
 }
 
 impl Kind {
@@ -140,6 +142,7 @@ impl Kind {
             Kind::Diary => "diary",
             Kind::Contacts => "contacts",
             Kind::MailFile => "mailfile",
+            Kind::Messenger => "messenger",
         }
     }
 }
@@ -155,6 +158,7 @@ pub fn sources(paths: &Paths) -> Vec<(Kind, PathBuf)> {
         (Kind::Diary, "diary"),
         (Kind::Contacts, "contacts"),
         (Kind::MailFile, "mailfile"),
+        (Kind::Messenger, crate::collect::messenger::SOURCE),
     ] {
         out.extend(files_like(&paths.raw().join(name), "", ".ndjson").into_iter().map(|p| (kind, p)));
     }
@@ -475,6 +479,37 @@ pub fn pc_docs(path: &Path) -> std::io::Result<Vec<Doc>> {
     Ok(trace_docs(&stem(path), vec![("PC", lines)]))
 }
 
+/// The chats of one `raw/messenger/<day>.ndjson`: a document per messenger and chat, its messages in time order as
+/// `HH:MM 보낸 사람: 본문`. The user exported each of them, so the allowed senders do not apply.
+pub fn messenger_docs(path: &Path) -> std::io::Result<Vec<Doc>> {
+    let day = stem(path);
+    let mut rooms: std::collections::BTreeMap<(String, String), Vec<(i64, String)>> = Default::default();
+    for d in crate::assistant::context::read_records(path, None)? {
+        if let Some((ts, app, room, sender, text)) = crate::collect::messenger::read_back(&d) {
+            let one = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            rooms.entry((app, room)).or_default().push((ts, format!("{} {sender}: {one}", hm(Some(ts)))));
+        }
+    }
+    Ok(rooms
+        .into_iter()
+        .map(|((app, room), mut lines)| {
+            lines.sort_by_key(|l| l.0);
+            Doc {
+                source: "trace",
+                kind: "메신저".into(),
+                day: day.clone(),
+                title: format!("{day} {app} · {room}"),
+                text: lines.into_iter().map(|l| l.1).collect::<Vec<_>>().join("\n"),
+                extra: String::new(),
+                thread: None,
+                people: Vec::new(),
+                mid: None,
+                uid: None,
+            }
+        })
+        .collect())
+}
+
 // ---------- the files that went through mail (#15) ----------
 
 /// The attachments seen in one `raw/mailfile/<day>.ndjson`: a document per file (the same file twice in a day is
@@ -657,6 +692,7 @@ pub fn docs(kind: Kind, path: &Path) -> anyhow::Result<Vec<Doc>> {
         Kind::Diary | Kind::Lorelog => word_docs(path)?,
         Kind::Contacts => Vec::new(), // read as a whole by the index (only the newest list counts)
         Kind::MailFile => mailfile_docs(path)?,
+        Kind::Messenger => messenger_docs(path)?,
     })
 }
 
