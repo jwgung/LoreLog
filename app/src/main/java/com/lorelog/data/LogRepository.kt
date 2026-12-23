@@ -182,6 +182,11 @@ object LogRepository {
         }
     }
 
+    /** 메신저 채팅방 화면 한 장(ChatScreen.encode). 화면 목록에는 보이지 않고 서랍으로만 간다. */
+    fun addChatScreen(packageName: String, label: String, nodes: String, timestampMs: Long) {
+        scope.launch { store.insertChatScreen(timestampMs, packageName, label, nodes) }
+    }
+
     fun addLocation(lat: Double, lon: Double, accuracyM: Float, timestampMs: Long) {
         scope.launch {
             val id = store.insertLocation(timestampMs, lat, lon, accuracyM)

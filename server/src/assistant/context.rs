@@ -270,11 +270,30 @@ pub fn gather_lorelog(paths: &Paths, day: &str) -> Lorelog {
     };
     let convs = load_conversations(paths);
     let allow: BTreeSet<String> = load_allow(paths);
-    let mut places: Vec<(NaiveDateTime, i64, i64)> = Vec::new();
-    for line in String::from_utf8_lossy(&bytes).lines() {
-        let Ok(Value::Object(d)) = serde_json::from_str::<Value>(line) else {
+    let records: Vec<Map<String, Value>> = String::from_utf8_lossy(&bytes)
+        .lines()
+        .filter_map(|line| match serde_json::from_str::<Value>(line) {
+            Ok(Value::Object(d)) => Some(d),
+            _ => None,
+        })
+        .collect();
+    // the chats the phone saw on the screen: the user's messages too; a chat counts only when the user allowed it, as
+    // a notification from it would
+    let mut rows: Vec<(i64, String, String)> = Vec::new();
+    for m in crate::collect::messenger::screen::messages(&records) {
+        exported.insert((m.app.clone(), m.text.split_whitespace().collect::<Vec<_>>().join(" ")));
+        if !super::senders::is_allowed(&allow, &m.app, &m.room) {
             continue;
-        };
+        }
+        let line = format!("{} {}: {}", hm_of(m.at.naive_local()), untrusted(&m.sender), untrusted(&take(&m.text, 80)));
+        rows.push((m.at.timestamp_millis(), format!("{}: {}", untrusted(&m.app), untrusted(&m.room)), line));
+    }
+    for (_, key, line) in rows {
+        out.notif.add(key.clone());
+        out.msgs.entry(key).or_default().push(line);
+    }
+    let mut places: Vec<(NaiveDateTime, i64, i64)> = Vec::new();
+    for d in records {
         let t = d.get("type").and_then(Value::as_str).unwrap_or("");
         let when = as_int(d.get("ts")).and_then(local);
         match t {
